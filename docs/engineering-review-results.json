@@ -1,0 +1,111 @@
+{
+  "date": "2026-12-14",
+  "base": "f69307a91d1da2f070c68796f586e5e68821380f",
+  "scope": "기본 Gradle 경로. realInfraTest는 CompanyAiServiceTest의 Redis 시험만 포함. 원격 AI, 실제 JWT 브라우저, 부하 및 CDC 장애 실험 제외.",
+  "java": {
+    "fastTest": {
+      "tests": 496,
+      "skipped": 11,
+      "failures": 0,
+      "errors": 0,
+      "passed": 485,
+      "skippedByClass": {
+        "AiServerClientTest": 1,
+        "CompanyAiControllerTest": 1,
+        "ReportFileDownloadControllerTest": 4,
+        "ReportMetricQueryControllerTest": 4,
+        "ReportPdfPublishControllerTest": 1
+      },
+      "selectedSuites": {
+        "CompanyAiControllerTest": 15,
+        "CompanyAiServiceTest": 16,
+        "ReportFileDownloadControllerTest": 2,
+        "ReportMetricQueryControllerTest": 2,
+        "CompanyWatchlistServiceTest": 8,
+        "ReportDispatchTest": 3,
+        "InsightRecoveryTest": 2
+      }
+    },
+    "modulithTest": {
+      "tests": 16,
+      "skipped": 0,
+      "failures": 0,
+      "errors": 0,
+      "passed": 16,
+      "skippedByClass": {},
+      "selectedSuites": {}
+    },
+    "realInfraTest": {
+      "tests": 3,
+      "skipped": 0,
+      "failures": 0,
+      "errors": 0,
+      "passed": 3,
+      "skippedByClass": {},
+      "selectedSuites": {
+        "CompanyAiServiceTest": 3
+      }
+    }
+  },
+  "pythonPassed": {
+    "perf": 48,
+    "reliability": 58,
+    "mock-rev": 8
+  },
+  "chromium": {
+    "expected": 13,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  },
+  "insights": {
+    "inputs": [
+      "뉴스 수집 실패와 공시 성공",
+      "두 수집 실패와 기존 자료 없음"
+    ],
+    "before": {
+      "http": [
+        500,
+        500
+      ],
+      "gatewayCalls": {
+        "news": 4,
+        "report analysis": 3
+      }
+    },
+    "after": {
+      "http": [
+        200,
+        503
+      ],
+      "gatewayCalls": {
+        "news": 2,
+        "report analysis": 2
+      }
+    }
+  },
+  "sha256": {
+    "frontend/src/pages/companies/CompanyDetail.tsx": "a517a27323044945d739290930c00417220387c0a59a26c35e802d888b3416d5",
+    "frontend/tests/custom-report.spec.ts": "776acb4237c29503b4dccaf3ab8babd1abab6fa2e93bda9a268c9da36a9d1cca",
+    "src/main/java/com/aivle/project/aiintegration/api/AiJobs.java": "72e112d0b446f8e25dd1d71202378dab3cbb49465dcd909e13723db159ce19df",
+    "src/main/java/com/aivle/project/aiintegration/internal/job/AiJobDispatchService.java": "2be3230771803030df455b16d75c19e472ca7dc9b24e32db2a13b6f8ecd40a27",
+    "src/main/java/com/aivle/project/app/internal/company/controller/CompanyAiController.java": "1a09be1e71e559595771035445f885a54ca4c1c52c074b0964cd8f0fcb1b9348",
+    "src/main/java/com/aivle/project/finance/api/LegacyReportStatuses.java": "a5b142265552392652a204af2184010f4d5ee0739e4f15f54d9748005572a7a9",
+    "src/main/java/com/aivle/project/finance/api/YearQuarter.java": "6124a4d36d3c75b2ad55a6e0cb38cd6f313ba916f8b99443246426b21ed7b9b9",
+    "src/main/java/com/aivle/project/finance/internal/company/service/AiReportRequestStatusService.java": "468d992acfe2f0d3146d67b4bfd0364cb2236a8a8567634d69cdfedf971cc7cb",
+    "src/main/java/com/aivle/project/finance/internal/company/service/CompanyAiReportStoreService.java": "cbe5e35a4f0e2b365e1f71a5604f7a1b1aec7430b16a8d954be668e9b03d1a59",
+    "src/main/java/com/aivle/project/finance/internal/company/service/CompanyAiService.java": "8884cf2ce623e9f594abe4a9a744bd9a6d52f335cdf9014919cb9553a527f001",
+    "src/main/java/com/aivle/project/finance/internal/report/repository/CompanyReportVersionsRepository.java": "5664113da1a72176792b6a22053bbb4705a058ad33abdebab2d9b18083e9ac1a",
+    "src/main/java/com/aivle/project/insight/internal/company/insight/service/CompanyInsightService.java": "ef6c613d07d1d22cedf9550d7b43e9ed758262af8be4274352b7f756ab956a0e",
+    "src/main/java/com/aivle/project/insight/internal/company/reportanalysis/repository/ReportContentRepository.java": "af358a7e2d009680a528200464bde488378eddc6e6163e50cc5654c2cdd23cf4",
+    "src/main/java/com/aivle/project/watchlist/internal/service/CompanyWatchlistService.java": "00a3a5d7dc240a9b50cd58fbbb215ff9fdc37bef4531eab2971cec0d2742d63d",
+    "src/test/java/com/aivle/project/company/controller/CompanyAiControllerTest.java": "9eb4c984e91fa584d83afc302eba3536ffb5f4065523cb99b15b2b92c2520b42",
+    "src/test/java/com/aivle/project/company/controller/ReportDispatchTest.java": "7d2d5427df98f20add493a6dd686b3660b3162afc612eb4cfa119cce21a373fb",
+    "src/test/java/com/aivle/project/company/insight/controller/InsightRecoveryTest.java": "78aa5d9848a6bacc8a525f6ad9478db905987f343ddc4790e96b894603a78490",
+    "src/test/java/com/aivle/project/company/service/CompanyAiServiceTest.java": "faecd152cdc69aebe4c67a9550ea7c5591a3388449a968bd0a2b7415832220e4",
+    "src/test/java/com/aivle/project/report/controller/ReportFileDownloadControllerTest.java": "c822e04739632efeed2bec6fb878b63b158c4e73c5c6b87549535333117ccb96",
+    "src/test/java/com/aivle/project/report/controller/ReportMetricQueryControllerTest.java": "321777b315581a0f919f0f4fc3b31b22daead98041c730de5acd765ef64d3b38",
+    "src/test/java/com/aivle/project/report/controller/ReportPdfPublishControllerTest.java": "4fd15c45ca2302b8e1587fcd2edcff18be4700383f7a1333f1f1b77dba24eedc",
+    "src/test/java/com/aivle/project/watchlist/service/CompanyWatchlistServiceTest.java": "d1d541ff52e266a9868582aba93c01a0698e415e57c5669dc0688e5abff9bc59"
+  }
+}

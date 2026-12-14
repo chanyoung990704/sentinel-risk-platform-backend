@@ -10,11 +10,30 @@
 - 백엔드: Java 21, Spring Boot 3.5, MySQL 8, Redis 7, Kafka, QueryDSL
 - 기존 배포 구성: Docker, AWS ECR, CodeBuild, CodeDeploy, EC2
 
-## 현재 구현·검증 상태
+## 빠른 시작 · Kafka 없는 데모
+
+Linux 또는 WSL Ubuntu에서 Java 21, Python 3, OpenSSL, Docker Compose v2가 필요합니다.
+
+```bash
+python3 scripts/reliability/local_runtime.py demo
+curl -fsS http://127.0.0.1:18080/actuator/health/workerReady
+# 종료할 때
+python3 scripts/reliability/local_runtime.py stop-app
+```
+
+`demo`는 MySQL·Redis·모의 AI와 Spring 앱을 기동합니다. 기존 브로커는 건드리지 않습니다. 빈 DB에는 기업 데이터가 없습니다. 별도 데이터 없이 [일반·맞춤 보고서 시험](docs/adr/0005-demo-reports.md#재현)을 실행할 수 있습니다. `stop-app`은 앱만 종료합니다.
+
+## 2026년 12월 신뢰성 개선
+
+일반 기업 보고서의 잠금 해제와 Kafka 전송 실패 처리, 기간 입력과 PDF 선택을 보강했습니다. 인사이트 강제 갱신 시험에서 뉴스만 실패하면 보고서를 반환하고, 두 소스가 모두 실패해 조회할 자료가 없으면 503을 반환합니다. 두 시나리오에서 모의 수집 호출은 7회에서 4회로 줄었습니다.
+
+[문제 재현, 설계 대안, 검증 결과와 남은 위험](docs/engineering-review.md)에서 일반 보고서와 맞춤 보고서의 보장 범위를 비교할 수 있습니다. 기존 웹 인증 회귀 4건을 다시 활성화했고 중단된 경로의 성공 시험 10건 및 원격 AI 시험 1건은 비활성 상태입니다.
+
+## 2026년 11월 구현·검증 기록
 
 2026.11 로컬 보강에서는 데이터 적재·맞춤 보고서의 장애 복구에 이어 **Spring Modulith 11개 모듈 분리와 전후 비교**를 마쳤습니다. 현재는 단일 Spring Boot 애플리케이션·단일 MySQL을 유지하며, 독립 서비스로 추출하기 전에 코드와 데이터 접근 경계를 검증하는 단계입니다.
 
-| 항목 | 최근 검증 결과 |
+| 항목 | 11월 검증 결과 |
 | --- | --- |
 | 모듈 경계 | 11개 모듈의 독립 기동과 구조·공개 계약 검사 **16개 통과**, 59개 테이블 소유권 검사 |
 | Java 회귀 | 고유 657개 중 **642개 통과·기존 15개 비활성**. 최초 전체 실행과 실패 1개 수정 후 재시험을 연결한 집계 |
@@ -77,7 +96,7 @@ flowchart LR
         REDIS[(Redis)]
     end
 
-    subgraph Async[장시간 AI 처리]
+    subgraph Async[맞춤 보고서 · CDC 실험 경로]
         API[REST API]
         KAFKA[Kafka]
         OUTBOX[MySQL 요청·Outbox]
@@ -112,33 +131,32 @@ flowchart LR
 | --- | --- | --- |
 | 수집 | Scheduler, Spring Batch, External Client | OpenDART 기업 데이터는 청크 처리하고 뉴스는 외부 연동 서비스로 수집 |
 | 저장 | MySQL, S3/File Storage | 정형 데이터, 보고서 버전, PDF의 책임 분리 |
-| 처리 | Kafka, Consumer, Spring Event | 장시간 AI 작업과 커밋 이후 후속 작업을 요청 경로에서 분리 |
+| 처리 | Kafka, Consumer, Spring Event | 데모는 전용 @Async와 DB 작업자, CDC 실험은 Kafka 사용 |
 | 분석 | 위험도·지표 평균 사전 집계 | 조회 시 반복 계산하지 않도록 읽기 모델 생성 |
 | 서빙 | REST, QueryDSL, Redis | 필요한 컬럼만 조회하고 요청 상태·토큰·제한 상태 관리 |
 | 운영 | Docker, CI/CD, Actuator | 빌드·배포·애플리케이션 상태 확인 자동화 |
 
 ## 1. 약 80초 외부 작업을 요청 생명주기에서 분리
 
-AI 서버가 PDF를 생성할 때까지 API 요청을 유지하면 동시 요청 증가 시 서버 스레드 풀이 고갈될 수 있었습니다. 스레드 수를 늘리거나 Virtual Thread로 교체해도 대기 구조와 요청 생명주기는 그대로 남기 때문에 메시지 기반 분리를 선택했습니다.
+**80초 지연을 재현한 MockMvc 단건 시험에서 13.8ms에 접수를 반환하고 80.05초에 완료를 확인했습니다.**
+
+일반 PDF를 동기로 요청했을 때 생성까지 약 80초가 걸렸습니다. 처음에는 Kafka로 요청을 분리했습니다. 이후 트래픽이 적고 독립 소비자와 이벤트 재생 요구가 없는 데모에서 운영할 서비스를 줄였습니다. [네 가지 대안과 측정 근거](docs/adr/0005-demo-reports.md)를 정리했습니다.
 
 ```text
-Before
-Client → API ───────── 약 80초 대기 ─────────→ AI Server
-
-After
-Client → API → 202 Accepted + requestId
-                 └→ Kafka → Consumer → AI Server → DB / File Storage
-Client → 상태 조회 → PENDING → PROCESSING → COMPLETED / FAILED
+일반   API → Redis 상태 기록 → 전용 @Async 제출 → 202 + requestId
+                               └→ 모의 AI → 저장 → Redis 완료
+맞춤   API → MySQL 요청·작업 동시 커밋 → 202 + requestId
+                   └→ DB 작업자 → 모의 AI → PDF·DB 확정
 ```
 
-- `requestId` 상태는 Redis에 24시간 TTL로 저장합니다.
-- 상태 변경은 Lua로 원자화해 완료·실패 상태가 뒤늦은 `PROCESSING`으로 되돌아가지 않게 했습니다.
-- Kafka가 비활성화됐거나 템플릿을 사용할 수 없는 환경에서는 동일 작업 메서드를 호출하는 `@Async` 경로로 폴백합니다.
-- Retry·Circuit Breaker·Bulkhead가 외부 AI 호출의 일시 실패, 지속 장애, 동시 호출 수를 각각 제어합니다.
+- 일반 보고서는 동시 실행 2건, 대기 0건입니다. 가득 차면 503을 반환합니다. JVM 종료 시 자동 복구되지 않아 화면에서 재요청할 수 있도록 했습니다.
+- 기업·분기별 잠금을 얻은 뒤 기존 PDF를 확인합니다. Redis 상태는 24시간 유지하며 Lua로 완료 상태의 역행을 막습니다.
+- 맞춤 보고서는 멱등키, 작업 임대와 재시도, 소유자 확인을 유지합니다. 데모에서 Outbox와 Kafka 전달을 생략합니다.
+- 기존 `start-app`과 CDC 장애 실험 절차는 유지합니다. 아래 11월 Kafka 실험 결과는 데모 실측과 별개입니다.
 
 구현 근거: [CompanyAiController](src/main/java/com/aivle/project/app/internal/company/controller/CompanyAiController.java), [AiJobDispatchService](src/main/java/com/aivle/project/aiintegration/internal/job/AiJobDispatchService.java), [AiJobKafkaConsumer](src/main/java/com/aivle/project/app/internal/messaging/AiJobKafkaConsumer.java), [AiReportRequestStatusService](src/main/java/com/aivle/project/finance/internal/company/service/AiReportRequestStatusService.java)
 
-맞춤 보고서 보강 경로는 추가 지시문·재무 snapshot을 요청 시 고정하고, 접수와 생성의 중단·재개를 분리합니다.
+기존 CDC 실험의 맞춤 보고서 경로는 추가 지시문·재무 snapshot을 요청 시 고정하고, 접수와 생성의 중단·재개를 분리합니다.
 
 ```text
 API → MySQL 요청·Outbox commit → Debezium CDC → Kafka 요청 topic
@@ -188,7 +206,7 @@ README에서 구현한 내용과 확장 설계를 섞지 않습니다.
 
 | 현재 구현 | 다음 단계 |
 | --- | --- |
-| 기존 Kafka Consumer/`@Async` 경로, 새 맞춤 요청의 CDC·DB commit 뒤 ACK·격리/DLT | 다중 브로커 가용성, CDC 실패의 자동 감시·재개 |
+| 데모의 전용 실행기·DB 직접 등록, 기존 실험의 CDC·DB commit 뒤 ACK·격리/DLT | 다중 브로커 가용성, CDC 실패의 자동 감시·재개 |
 | 맞춤 요청 Outbox/Inbox·멱등 job·lease/재시도·본인 PDF·관리 재개·DB/파일 대조·실제 로그인/화면 연결 | 원격 AI 연동·품질·중복 과금 방지 검증 |
 | 운영 runbook·정지 checkpoint/별도 환경 복원·적용 15개 장애 조건 3회·원본 보존 감사 | 온라인 백업·다른 호스트 복원·운영 감시 체계 |
 | 새 맞춤 요청의 DB 기준 상태 캐시·버전 Lua·별도 소비 그룹/Redis 장애 복구 및 전후12회 비교 | 기본 cache-off 유지: 작은 지연 이득 대비 반복 편차·추가 SQL·운영 비용 확인 |
@@ -226,7 +244,7 @@ README에서 구현한 내용과 확장 설계를 섞지 않습니다.
 
 ### 남은 검증 범위
 
-- 모의 AI가 지원하지 않는 기존 뉴스·공시 분석 경로에서는 외부 호출 실패 뒤 `/api/companies/{id}/insights`의 500 응답을 관찰했습니다. 맞춤 보고서 흐름의 통과를 모든 화면 API의 정상 동작으로 확대하지 않으며, 해당 트랜잭션·오류 처리 정책은 후속 보강 대상입니다.
+- 모의 AI가 지원하지 않는 기존 뉴스·공시 분석 경로에서는 외부 호출 실패 뒤 `/api/companies/{id}/insights`의 500 응답을 관찰했습니다. 맞춤 보고서 흐름의 통과를 모든 화면 API의 정상 동작으로 확대하지 않으며, 12월에는 해당 트랜잭션 경계를 수정하고 H2와 모의 게이트웨이로 검증했습니다. 원격 AI와의 전체 연동은 아직 확인하지 않았습니다.
 - 모듈 간 FK 16개와 로컬 트랜잭션이 남아 있습니다. 별도 DB 계정 시험은 경계 검사 근거이며, 운영 애플리케이션의 물리적 DB 권한 격리나 실제 MSA 배포를 의미하지 않습니다.
 - 실제 원격 AI·S3·메일/OAuth 제공자, 다중 브로커 HA와 운영 트래픽 확장성은 이번 로컬 검증에 포함하지 않았습니다.
 

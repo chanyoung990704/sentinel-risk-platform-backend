@@ -4,6 +4,10 @@
 
 동기화 이력에 등록된 입력은 원본에서 삭제하면 실행 사본에서도 제거한다. build·비밀 파일·실행 상태는 이 정리 대상에 넣지 않는다. 저장된 소유 경로는 작업 사본 경계와 symlink 여부를 검사한 뒤 사용한다.
 
+## 브로커 없는 데모
+
+`python3 scripts/reliability/local_runtime.py demo`는 MySQL·Redis·모의 AI를 선택해서 올린 뒤 앱을 `local,demo`로 시작한다. [측정과 실행 절차](../adr/0005-demo-reports.md)를 참고한다. 아래는 기존 Kafka 포함 실험 구성이다.
+
 ## 구성
 
 | 구성 요소 | Ubuntu 접속 주소 | 격리 범위 |
