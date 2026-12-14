@@ -14,5 +14,6 @@ public interface ReportContentRepository extends JpaRepository<ReportContentEnti
 
 	boolean existsByReportAnalysisId(Long reportAnalysisId);
 
+	@org.springframework.data.jpa.repository.EntityGraph(attributePaths = "reportAnalysis")
 	java.util.Optional<ReportContentEntity> findTopByReportAnalysisCompanyIdOrderByPublishedAtDesc(Long companyId);
 }

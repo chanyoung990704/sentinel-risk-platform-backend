@@ -25,6 +25,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -47,7 +48,7 @@ public class CompanyInsightService implements com.aivle.project.insight.api.Comp
 	/**
 	 * 쓰기/조회 통합 경로 (하위 호환용).
 	 */
-	@Transactional
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public CompanyInsightResult getInsights(
 		Long companyId,
 		int newsPage,
@@ -62,9 +63,9 @@ public class CompanyInsightService implements com.aivle.project.insight.api.Comp
 	}
 
 	/**
-	 * 인사이트 생성/갱신 단계 (쓰기 트랜잭션).
+	 * 뉴스와 보고서는 각 서비스의 트랜잭션에서 저장한다. 한쪽의 롤백이 다른 쪽으로 전파되지 않게 한다.
 	 */
-	@Transactional
+	@Transactional(propagation = Propagation.NOT_SUPPORTED)
 	public ExternalAiUnavailableException ensureInsightData(Long companyId, boolean refresh) {
 		InsightCompanyRef companyIdentity = resolveInsightCompanyRef(companyId);
 		return ensureInsightData(companyIdentity, refresh);
@@ -195,7 +196,7 @@ public class CompanyInsightService implements com.aivle.project.insight.api.Comp
 			hasNews = newsQueries.findTopByNewsAnalysisCompanyIdOrderByPublishedAtDesc(companyId).isPresent();
 		}
 
-		if (!hasReport) {
+		if (!refresh && !hasReport) {
 			try {
 				reportAnalysisService.fetchAndStoreReport(stockCode);
 			} catch (ExternalAiUnavailableException ex) {
@@ -206,7 +207,7 @@ public class CompanyInsightService implements com.aivle.project.insight.api.Comp
 					companyId, stockCode, ex.getReasonCode());
 			}
 		}
-		if (!hasNews) {
+		if (!refresh && !hasNews) {
 			try {
 				newsService.refreshLatestNews(stockCode);
 			} catch (ExternalAiUnavailableException ex) {
