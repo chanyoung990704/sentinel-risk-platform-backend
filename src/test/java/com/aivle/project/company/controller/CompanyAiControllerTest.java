@@ -272,7 +272,7 @@ class CompanyAiControllerTest {
             .andExpect(status().isNotFound());
     }
 
-    @org.junit.jupiter.api.Disabled
+    @org.junit.jupiter.api.Disabled("구 /id/{id} 매핑 중단. 현재 두 다운로드 경로는 별도 검증")
     @Test
     @DisplayName("기업 AI 리포트 PDF를 ID 기준으로 스트리밍 다운로드한다")
     void downloadAiReportById_streamsFile() throws Exception {
@@ -298,5 +298,22 @@ class CompanyAiControllerTest {
             .andExpect(header().string("Content-Type", "application/pdf"))
             .andExpect(header().string("Content-Disposition", "attachment; filename=\"report_005930.pdf\""))
             .andExpect(header().string("Cache-Control", "private, no-store"));
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+        "GET,analysis,2026,11", "POST,ai-reports,67562,1",
+        "POST,ai-reports/requests,2026,257", "GET,ai-reports/file,2026,-255"
+    })
+    void invalidPeriodRejectedBeforeDispatch(String method, String path, int year, int quarter) throws Exception {
+        // given
+        String url = "/api/companies/5930/" + path;
+        var request = method.equals("GET") ? get(url) : post(url);
+
+        // when & then
+        mockMvc.perform(request.param("year", String.valueOf(year)).param("quarter", String.valueOf(quarter))
+                .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+            .andExpect(status().isBadRequest());
+        org.mockito.Mockito.verifyNoInteractions(companyAiService, aiJobDispatchService);
     }
 }

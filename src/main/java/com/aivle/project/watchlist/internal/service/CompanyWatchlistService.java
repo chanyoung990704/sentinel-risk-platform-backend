@@ -1,5 +1,6 @@
 package com.aivle.project.watchlist.internal.service;
 
+import com.aivle.project.finance.api.YearQuarter;
 import com.aivle.project.finance.api.CompanyIdentity;
 import com.aivle.project.finance.api.CompanyView;
 import com.aivle.project.finance.api.CompanyDirectory;
@@ -111,6 +112,7 @@ public class CompanyWatchlistService implements com.aivle.project.watchlist.api.
 		List<String> metricCodes,
 		RiskLevel riskLevel
 	) {
+		YearQuarter.validateOptional(year, quarter);
 		QuarterIdentity quarterEntity = financialReferences.findByYearAndQuarter((short) year, (byte) quarter)
 			.orElseThrow(() -> new IllegalArgumentException("유효하지 않은 분기입니다."));
 		List<String> codes = metricCodes == null ? List.of() : metricCodes.stream().map(String::trim).filter(s -> !s.isBlank()).toList();
@@ -136,6 +138,7 @@ public class CompanyWatchlistService implements com.aivle.project.watchlist.api.
 
 	@Transactional(readOnly = true)
 	public WatchlistMetricAveragesResponse getWatchlistMetricAverages(Long userId, int year, int quarter, List<String> metricCodes) {
+		YearQuarter.validateOptional(year, quarter);
 		financialReferences.findByYearAndQuarter((short) year, (byte) quarter)
 			.orElseThrow(() -> new IllegalArgumentException("유효하지 않은 분기입니다."));
 		List<String> codes = metricCodes == null ? List.of() : metricCodes.stream().map(String::trim).filter(s -> !s.isBlank()).toList();
@@ -155,6 +158,7 @@ public class CompanyWatchlistService implements com.aivle.project.watchlist.api.
 
 	@Transactional(readOnly = true)
 	public WatchlistMetricValuesResponse getWatchlistMetricValuesByQuarter(Long userId, int year, int quarter) {
+		YearQuarter.validateOptional(year, quarter);
 		financialReferences.findByYearAndQuarter((short) year, (byte) quarter)
 			.orElseThrow(() -> new IllegalArgumentException("유효하지 않은 분기입니다."));
 
@@ -176,7 +180,9 @@ public class CompanyWatchlistService implements com.aivle.project.watchlist.api.
 		int toYear,
 		int toQuarter
 	) {
-		if (!isValidQuarterRange(fromYear, fromQuarter, toYear, toQuarter)) {
+		YearQuarter.validateOptional(fromYear, fromQuarter);
+		YearQuarter.validateOptional(toYear, toQuarter);
+		if (fromYear > toYear || (fromYear == toYear && fromQuarter > toQuarter)) {
 			throw new IllegalArgumentException("유효하지 않은 분기 범위입니다.");
 		}
 
@@ -190,16 +196,6 @@ public class CompanyWatchlistService implements com.aivle.project.watchlist.api.
 		);
 
 		return new WatchlistMetricValuesResponse(groupByQuarter(rows));
-	}
-
-	private boolean isValidQuarterRange(int fromYear, int fromQuarter, int toYear, int toQuarter) {
-		if (fromQuarter < 1 || fromQuarter > 4 || toQuarter < 1 || toQuarter > 4) {
-			return false;
-		}
-		if (fromYear > toYear) {
-			return false;
-		}
-		return fromYear != toYear || fromQuarter <= toQuarter;
 	}
 
 	private void resolveCompanies(List<CompanyWatchlistEntity> watchlists) {

@@ -36,7 +36,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-@org.junit.jupiter.api.Disabled
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -68,6 +67,7 @@ class ReportMetricQueryControllerTest {
 	@Autowired
 	private FilesRepository filesRepository;
 
+	@org.junit.jupiter.api.Disabled("현재 컨트롤러 매핑이 중단된 구 API의 성공 계약. 재개 시 복구 필요")
 	@Test
 	@DisplayName("ROLE_USER로 분기별 그룹 지표를 조회한다")
 	void fetchGroupedMetrics() throws Exception {
@@ -139,6 +139,7 @@ class ReportMetricQueryControllerTest {
 			.andExpect(status().isUnauthorized());
 	}
 
+	@org.junit.jupiter.api.Disabled("현재 컨트롤러 매핑이 중단된 구 API의 성공 계약. 재개 시 복구 필요")
 	@Test
 	@DisplayName("분기별 그룹 지표 조회는 ROLE_ADMIN도 접근 가능하다 (권한 계층)")
 	void fetchGroupedMetrics_allowedForAdmin() throws Exception {
@@ -151,6 +152,7 @@ class ReportMetricQueryControllerTest {
 			.andExpect(status().isOk());
 	}
 
+	@org.junit.jupiter.api.Disabled("현재 컨트롤러 매핑이 중단된 구 API의 성공 계약. 재개 시 복구 필요")
 	@Test
 	@DisplayName("ROLE_USER로 최신 예측 지표와 PDF 정보를 조회한다")
 	void fetchLatestPredictMetrics() throws Exception {
@@ -218,6 +220,7 @@ class ReportMetricQueryControllerTest {
 			.andExpect(status().isUnauthorized());
 	}
 
+	@org.junit.jupiter.api.Disabled("현재 컨트롤러 매핑이 중단된 구 API의 성공 계약. 재개 시 복구 필요")
 	@Test
 	@DisplayName("최신 예측 지표 조회는 ROLE_ADMIN도 접근 가능하다 (권한 계층)")
 	void fetchLatestPredictMetrics_allowedForAdmin() throws Exception {

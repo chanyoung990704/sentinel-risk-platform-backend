@@ -21,6 +21,7 @@ public class KafkaTopicConfig {
 	}
 
 	@Bean
+	@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="app.ai.job.kafka-enabled", havingValue="true")
 	public NewTopic aiJobRequestTopic(@Value("${app.ai.job.request-topic:ai-job-request}") String requestTopic) {
 		return TopicBuilder.name(requestTopic)
 			.partitions(3)

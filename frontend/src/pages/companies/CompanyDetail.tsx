@@ -233,16 +233,19 @@ const CompanyDetailPage: React.FC = () => {
     }
   };
 
+  const stopIfFailed = (status?: string) => {
+    if (status?.trim().toUpperCase() !== 'FAILED') return false;
+    clearReportTimer();
+    setIsReportGenerating(false);
+    setReportRequestId(null);
+    setReportStatusMessage('AI 분석 리포트 생성에 실패했습니다. 다시 시도해 주세요.');
+    return true;
+  };
+
   const isReportCompleted = (status?: string, message?: string) => {
-    const normalizedStatus = status?.toLowerCase() ?? '';
-    const normalizedMessage = message ?? '';
-    if (['completed', 'done', 'success', 'ready'].some((token) => normalizedStatus.includes(token))) {
-      return true;
-    }
-    if (/완료|생성 완료|ready/i.test(normalizedMessage)) {
-      return true;
-    }
-    return false;
+    // 상태 코드가 있는 응답에서는 실패 사유에 포함된 '완료'를 성공으로 해석하지 않는다.
+    if (status?.trim()) return ['completed', 'done', 'success', 'succeeded', 'ready'].includes(status.trim().toLowerCase());
+    return /^(완료|생성 완료|ready)$/i.test(message?.trim() ?? '');
   };
 
   const resolveReportErrorMessage = (error: unknown, fallback: string) => {
@@ -252,12 +255,13 @@ const CompanyDetailPage: React.FC = () => {
     return fallback;
   };
 
-  const pollReportStatus = async (companyDetail: CompanyOverview, requestId: string) => {
+  const pollReportStatus = async (companyDetail: CompanyOverview, requestId: string, remaining = 15) => {
     const year = reportYear ?? resolveReportPeriod(companyDetail).year;
     const quarter = reportQuarter ?? resolveReportPeriod(companyDetail).quarter;
     const companyId = companyDetail.company.id;
     try {
       const response = await getCompanyAiReportStatus(companyId, requestId);
+      if (stopIfFailed(response.status)) return;
       if (isReportCompleted(response.status, response.message)) {
         setIsReportGenerating(false);
         setReportCompletedKey(`${year}-Q${quarter}`);
@@ -278,8 +282,16 @@ const CompanyDetailPage: React.FC = () => {
       return;
     }
 
+    // 프로세스 재시작으로 일반 작업을 잃어도 화면에서 다시 요청할 수 있게 한다.
+    if (remaining <= 1) {
+      clearReportTimer();
+      setReportRequestId(null);
+      setIsReportGenerating(false);
+      setReportStatusMessage('보고서 완료를 확인하지 못했습니다. 다시 요청해 주세요.');
+      return;
+    }
     reportTimerRef.current = window.setTimeout(() => {
-      void pollReportStatus(companyDetail, requestId);
+      void pollReportStatus(companyDetail, requestId, remaining - 1);
     }, 10000);
   };
 
@@ -335,6 +347,7 @@ const CompanyDetailPage: React.FC = () => {
       if (response.requestId) {
         setReportRequestId(response.requestId);
       }
+      if (stopIfFailed(response.status)) return;
       if (isReportCompleted(response.status, response.message)) {
         setIsReportGenerating(false);
         setReportCompletedKey(currentKey);

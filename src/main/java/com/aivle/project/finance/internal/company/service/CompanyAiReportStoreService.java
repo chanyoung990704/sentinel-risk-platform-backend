@@ -1,5 +1,6 @@
 package com.aivle.project.finance.internal.company.service;
 
+import com.aivle.project.finance.api.YearQuarter;
 import com.aivle.project.foundation.api.util.GetOrCreateResolver;
 import com.aivle.project.foundation.api.util.SimpleMultipartFile;
 import com.aivle.project.finance.internal.company.entity.CompaniesEntity;
@@ -43,6 +44,7 @@ public class CompanyAiReportStoreService {
      */
     @Transactional
     public FileMetadata storeAndLinkReport(Long companyId, int targetYear, int targetQuarter, byte[] pdfContent) {
+        YearQuarter.validateOptional(targetYear, targetQuarter);
         CompaniesEntity company = companiesRepository.findById(companyId)
             .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 기업 ID입니다: " + companyId));
 

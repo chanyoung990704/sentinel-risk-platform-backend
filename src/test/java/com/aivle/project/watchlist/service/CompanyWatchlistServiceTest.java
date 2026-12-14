@@ -65,6 +65,19 @@ class CompanyWatchlistServiceTest {
 	@MockBean com.aivle.project.finance.api.CompanyInformationBatches companyInfoService;
 
 	@Test
+	void rejectsAliasedPeriodBeforeWatchlistLookup() {
+		// given
+		int overflowingYear = 2024 + 65536;
+		int overflowingQuarter = 1 + 256;
+
+		// when & then
+		assertThatThrownBy(() -> service.getWatchlistMetricValuesByQuarter(1L, 2024, overflowingQuarter))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("1~4");
+		assertThatThrownBy(() -> service.getWatchlistMetricValuesByQuarterRange(1L, 2024, 1, overflowingYear, 4))
+			.isInstanceOf(IllegalArgumentException.class).hasMessageContaining("네 자리");
+	}
+
+	@Test
 	@DisplayName("사용자의 워치리스트 기업 목록을 조회한다")
 	void getWatchlist_shouldReturnList() {
 		// given

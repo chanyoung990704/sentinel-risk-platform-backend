@@ -29,10 +29,6 @@ public interface CompanyReportVersionsRepository extends JpaRepository<CompanyRe
 		@org.springframework.data.repository.query.Param("quarterId") Long quarterId,
 		@org.springframework.data.repository.query.Param("versionId") Long versionId);
 
-	Optional<CompanyReportVersionsEntity> findTopByCompanyReportAndPdfFileIdIsNotNullOrderByVersionNoDesc(
-		CompanyReportsEntity companyReport
-	);
-
 	@Query("""
 		select rv.pdfFileId
 		from CompanyReportVersionsEntity rv

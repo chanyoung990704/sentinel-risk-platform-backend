@@ -25,7 +25,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-@org.junit.jupiter.api.Disabled
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -42,6 +41,7 @@ class ReportFileDownloadControllerTest {
 	@MockBean
 	private com.aivle.project.storage.api.FileStreamService fileStreamService;
 
+	@org.junit.jupiter.api.Disabled("현재 컨트롤러 매핑이 중단된 구 API의 성공 계약. 재개 시 복구 필요")
 	@Test
 	@DisplayName("ROLE_USER 보고서 PDF 다운로드는 스트리밍 응답으로 반환된다")
 	void downloadReportPdf_streamsFile() throws Exception {
@@ -66,6 +66,7 @@ class ReportFileDownloadControllerTest {
 					.andExpect(header().string("Cache-Control", "private, no-store"));
 	}
 
+	@org.junit.jupiter.api.Disabled("현재 컨트롤러 매핑이 중단된 구 API의 성공 계약. 재개 시 복구 필요")
 	@Test
 	@DisplayName("ROLE_USER 보고서 PDF 다운로드 URL 조회는 내부 경로로 반환된다")
 	void downloadReportPdfUrl_returnsApiResponse() throws Exception {
@@ -103,6 +104,7 @@ class ReportFileDownloadControllerTest {
 			.andExpect(status().isUnauthorized());
 	}
 
+	@org.junit.jupiter.api.Disabled("현재 컨트롤러 매핑이 중단된 구 API의 성공 계약. 재개 시 복구 필요")
 	@Test
 	@DisplayName("보고서 PDF 다운로드는 ROLE_ADMIN도 접근 가능하다 (권한 계층)")
 	void downloadReportPdf_allowedForAdmin() throws Exception {
@@ -124,6 +126,7 @@ class ReportFileDownloadControllerTest {
 			.andExpect(status().isOk());
 	}
 
+	@org.junit.jupiter.api.Disabled("현재 컨트롤러 매핑이 중단된 구 API의 성공 계약. 재개 시 복구 필요")
 	@Test
 	@DisplayName("보고서 PDF URL 조회는 ROLE_ADMIN도 접근 가능하다 (권한 계층)")
 	void downloadReportPdfUrl_allowedForAdmin() throws Exception {

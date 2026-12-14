@@ -1,15 +1,8 @@
 package com.aivle.project.finance.internal.company.service;
 
-import com.aivle.project.aiintegration.internal.company.client.AiServerClient;
 import com.aivle.project.aiintegration.api.AiAnalysisResponse;
 import com.aivle.project.finance.internal.company.entity.CompaniesEntity;
 import com.aivle.project.finance.internal.company.repository.CompaniesRepository;
-import com.aivle.project.storage.api.FileUsageType;
-import com.aivle.project.storage.internal.file.entity.FilesEntity;
-import com.aivle.project.storage.internal.file.repository.FilesRepository;
-import com.aivle.project.storage.api.FileStorageService;
-import com.aivle.project.storage.api.StoredFile;
-import com.aivle.project.finance.internal.metric.entity.MetricsEntity;
 import com.aivle.project.finance.internal.metric.repository.MetricsRepository;
 import com.aivle.project.finance.internal.quarter.entity.QuartersEntity;
 import com.aivle.project.finance.internal.quarter.repository.QuartersRepository;
@@ -19,20 +12,31 @@ import com.aivle.project.finance.internal.report.repository.CompanyReportMetricV
 import com.aivle.project.finance.internal.report.repository.CompanyReportVersionsRepository;
 import com.aivle.project.finance.internal.report.repository.CompanyReportsRepository;
 import com.aivle.project.finance.internal.report.service.CompanyReportVersionIssueService;
+import com.aivle.project.storage.api.FileMetadata;
+import com.aivle.project.storage.api.FileMetadataSnapshot;
+import com.aivle.project.storage.api.FileUsageType;
+import com.aivle.project.storage.api.StoredFile;
+import com.aivle.project.storage.internal.file.entity.FilesEntity;
 import java.time.LocalDate;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.web.multipart.MultipartFile;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -50,9 +54,6 @@ class CompanyAiServiceTest {
 
     @Mock
     private com.aivle.project.aiintegration.api.AiGateway aiServerClient;
-
-    @Mock
-    private com.aivle.project.storage.api.FileStorageService fileStorageService;
 
     @Mock
     private com.aivle.project.storage.api.FileCatalog filesRepository;
@@ -284,42 +285,40 @@ class CompanyAiServiceTest {
 
         CompaniesEntity company = CompaniesEntity.create("00000001", "삼성전자", null, "005930", LocalDate.now());
         ReflectionTestUtils.setField(company, "id", companyId);
-        QuartersEntity quarterEntity = QuartersEntity.create(year, quarter, 20261, LocalDate.now(), LocalDate.now());
-        CompanyReportsEntity report = CompanyReportsEntity.create(company, quarterEntity, null);
-        FilesEntity pdfFile = FilesEntity.create(
-            FileUsageType.REPORT_PDF,
-            "http://localhost/files/report.pdf",
-            "reports/005930/2026/1/report.pdf",
-            "report_005930.pdf",
-            100L,
-            "application/pdf"
-        );
-        ReflectionTestUtils.setField(pdfFile, "id", 55L);
-        given(filesRepository.findById(55L)).willReturn(Optional.of(pdfFile));
-        CompanyReportVersionsEntity versionWithPdf = CompanyReportVersionsEntity.create(
-            report,
-            1,
-            java.time.LocalDateTime.now(),
-            true,
-            pdfFile
-        );
-
+        var pdf = reportFile(FileUsageType.REPORT_PDF, false);
         given(companiesRepository.findById(companyId)).willReturn(Optional.of(company));
-        given(quartersRepository.findByYearAndQuarter(year.shortValue(), quarter.byteValue())).willReturn(Optional.of(quarterEntity));
-        given(companyReportsRepository.findByCompanyIdAndQuarterId(companyId, quarterEntity.getId()))
-            .willReturn(Optional.of(report));
-        given(companyReportVersionsRepository.findTopByCompanyReportAndPdfFileIdIsNotNullOrderByVersionNoDesc(report))
-            .willReturn(Optional.of(versionWithPdf));
+        given(companyReportVersionsRepository.findLatestPdfFileIdsByCompanyIdAndYearAndQuarter(
+            companyId, (short) 2026, (byte) 1, PageRequest.of(0, 1)))
+            .willReturn(List.of(55L));
+        given(filesRepository.findById(55L)).willReturn(Optional.of(pdf));
 
         // when
         var result = companyAiService.getReportFileById(companyId, year, quarter);
 
         // then
-        assertThat(result).isEqualTo(pdfFile);
-        verify(companyReportVersionsRepository)
-            .findTopByCompanyReportAndPdfFileIdIsNotNullOrderByVersionNoDesc(report);
-        verify(companyReportVersionsRepository, org.mockito.Mockito.never())
-            .findTopByCompanyReportOrderByVersionNoDesc(any());
+        assertThat(result).isEqualTo(pdf);
+        org.mockito.Mockito.verifyNoInteractions(quartersRepository, companyReportsRepository);
+    }
+
+    private FileMetadata reportFile(FileUsageType usage, boolean deleted) {
+        return new FileMetadataSnapshot(55L, usage, "url", "key",
+            "report.pdf", 100L, "application/pdf", null, deleted);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"REPORT_PDF,true","CUSTOM_REPORT_PDF,false","POST_ATTACHMENT,false"})
+    void inaccessibleFileIsNotACompanyReport(FileUsageType usage, boolean deleted) {
+        // given
+        var company = CompaniesEntity.create("00000001", "테스트", null, "005930", LocalDate.now());
+        ReflectionTestUtils.setField(company, "id", 1L);
+        given(companiesRepository.findById(1L)).willReturn(Optional.of(company));
+        given(companyReportVersionsRepository.findLatestPdfFileIdsByCompanyIdAndYearAndQuarter(
+            eq(1L), eq((short) 2026), eq((byte) 1), any())).willReturn(List.of(55L));
+        given(filesRepository.findById(55L)).willReturn(Optional.of(reportFile(usage, deleted)));
+
+        // when & then
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> companyAiService.getReportFileById(1L, 2026, 1))
+            .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -340,6 +339,12 @@ class CompanyAiServiceTest {
             eq((byte) 1),
             any(org.springframework.data.domain.Pageable.class)
         )).willReturn(List.of(55L));
+
+        given(filesRepository.findById(55L)).willReturn(Optional.of(reportFile(FileUsageType.REPORT_PDF, false)));
+
+        org.springframework.data.redis.core.ValueOperations<String, String> values = org.mockito.Mockito.mock();
+        given(redisTemplate.opsForValue()).willReturn(values);
+        given(values.setIfAbsent(eq("lock:ai-report:1:2026:1"), any(String.class), any(java.time.Duration.class))).willReturn(true);
 
         // when
         companyAiService.generateReportAsync(requestId, companyId, year, quarter);
@@ -396,5 +401,87 @@ class CompanyAiServiceTest {
         // then
         assertThat(result).isNotNull();
         verify(companyAiReportStoreService).storeAndLinkReport(companyId, year, quarter, pdfContent);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"2026,257","2026,-255","67562,1","2026,0","2026,5"})
+    void invalidPeriodNeverReachesRepository(int year, int quarter) {
+        // given
+        Long company = 1L;
+
+        // when & then
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> companyAiService.getReportFileById(company, year, quarter))
+            .isInstanceOf(IllegalArgumentException.class);
+        org.mockito.Mockito.verifyNoInteractions(companiesRepository, quartersRepository);
+    }
+
+    @Tag("realinfra")
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void releaseOnlyOwnLeaseAfterAiFailure(boolean successor) {
+        // given — 격리된 포트폴리오 Redis에서 후속 작업의 재획득을 재현한다.
+        var factory = new LettuceConnectionFactory("127.0.0.1", 16379);
+        factory.afterPropertiesSet();
+        var redis = new StringRedisTemplate(factory);
+        long id = java.util.concurrent.ThreadLocalRandom.current().nextLong(1_000_000_000L, Long.MAX_VALUE);
+        String key = "lock:ai-report:" + id + ":2026:1";
+        try {
+            ReflectionTestUtils.setField(companyAiService, "redisTemplate", redis);
+            var company = CompaniesEntity.create("00000001", "테스트", null, "005930", LocalDate.now());
+            given(companiesRepository.findById(id)).willReturn(Optional.of(company));
+            given(aiServerClient.getAnalysisReportPdf("005930")).willAnswer(call -> {
+                assertThat(redis.hasKey(key)).isTrue();
+                if (successor) redis.opsForValue().set(key, "successor", java.time.Duration.ofMinutes(1));
+                throw new IllegalStateException("test failure");
+            });
+
+            // when
+            companyAiService.processReportGeneration("test", id, 2026, 1);
+
+            // then
+            verify(aiReportRequestStatusService).updateFailed("test", "보고서 생성에 실패했습니다.");
+            assertThat(redis.opsForValue().get(key)).isEqualTo(successor ? "successor" : null);
+        } finally {
+            redis.delete(key);
+            factory.destroy();
+        }
+    }
+
+    @Test
+    @Tag("realinfra")
+    void lateFailureCannotOverwriteCompletedReport() {
+        // given
+        var factory = new LettuceConnectionFactory("127.0.0.1", 16379);
+        factory.afterPropertiesSet();
+        var redis = new StringRedisTemplate(factory);
+        String id = UUID.randomUUID().toString();
+        try {
+            var service = new AiReportRequestStatusService(redis,
+                new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules());
+            service.createPending(id, "1", 2026, 1);
+            service.failIfPending(id);
+            assertThat(service.getStatus(id).orElseThrow().status()).isEqualTo("FAILED");
+            redis.delete("ai:report:request:" + id);
+            service.createPending(id, "1", 2026, 1);
+            service.updateProcessing(id);
+            service.failIfPending(id);
+            service.createPending(id, "1", 2026, 1);
+            assertThat(service.getStatus(id).orElseThrow().status()).isEqualTo("PROCESSING");
+            service.updateFailed(id, "earlier failure");
+            service.updateProcessing(id);
+            assertThat(service.getStatus(id).orElseThrow().status()).isEqualTo("FAILED");
+            service.updateCompleted(id, "55", "/report.pdf");
+
+            // when
+            service.updateFailed(id, "late failure");
+
+            // then
+            var status = service.getStatus(id).orElseThrow();
+            assertThat(status.status()).isEqualTo("COMPLETED");
+            assertThat(status.fileId()).isEqualTo("55");
+        } finally {
+            redis.delete("ai:report:request:" + id);
+            factory.destroy();
+        }
     }
 }

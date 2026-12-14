@@ -1,5 +1,6 @@
 package com.aivle.project.app.internal.company.controller;
 
+import com.aivle.project.finance.api.YearQuarter;
 import com.aivle.project.foundation.api.dto.ApiResponse;
 import com.aivle.project.aiintegration.api.AiAnalysisResponse;
 import com.aivle.project.finance.api.AiReportFileResponse;
@@ -35,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 기업 AI 분석 조회 API.
  */
 @Tag(name = "기업", description = "기업 AI 분석")
+@lombok.extern.slf4j.Slf4j
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/api/companies")
@@ -55,6 +57,7 @@ public class CompanyAiController {
         @Parameter(description = "분기", example = "1")
         @RequestParam(value = "quarter", required = false) Integer quarter
     ) {
+        YearQuarter.validateOptional(year, quarter);
         AiAnalysisResponse response = companyAiService.getCompanyAnalysis(companyId, year, quarter);
         return ResponseEntity.ok(ApiResponse.ok(response));
     }
@@ -69,12 +72,30 @@ public class CompanyAiController {
         @Parameter(description = "분기", example = "1")
         @RequestParam(value = "quarter", required = false) Integer quarter
     ) {
+        YearQuarter.validateOptional(year, quarter);
         String requestId = UUID.randomUUID().toString();
         aiReportRequestStatusService.createPending(requestId, companyId.toString(), year, quarter);
-        boolean dispatched = aiJobDispatchService.dispatchReport(requestId, companyId, year, quarter);
-        if (!dispatched) {
-            // 카프카 비활성/미설정 환경에서는 기존 비동기 경로로 안전하게 fallback한다.
-            companyAiService.generateReportAsync(requestId, companyId, year, quarter);
+        var dispatched = aiJobDispatchService.dispatchReport(requestId, companyId, year, quarter);
+        if (dispatched.isEmpty()) {
+            try {
+                companyAiService.generateReportAsync(requestId, companyId, year, quarter);
+            } catch (org.springframework.core.task.TaskRejectedException busy) {
+                aiReportRequestStatusService.failIfPending(requestId);
+                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .header(HttpHeaders.RETRY_AFTER, "30")
+                    .body(ApiResponse.fail(com.aivle.project.foundation.api.error.ErrorResponse.of(
+                        "REPORT_BUSY", "보고서 생성 중입니다. 잠시 후 다시 요청해 주세요.",
+                        "/api/companies/" + companyId + "/ai-reports/requests")));
+            }
+        } else {
+            // ACK 유실과 미전송을 구별할 수 없으므로 로컬 중복 실행을 피한다.
+            dispatched.get().exceptionallyAsync(error -> {
+                aiReportRequestStatusService.failIfPending(requestId);
+                return null;
+            }).exceptionally(error -> {
+                log.error("보고서 전송 실패 상태 기록 불가 requestId={}", requestId, error);
+                return null;
+            });
         }
         return ResponseEntity.accepted().body(ApiResponse.ok(new AiReportRequestResponse(requestId)));
     }
@@ -102,6 +123,7 @@ public class CompanyAiController {
         @Parameter(description = "분기", example = "1")
         @RequestParam(value = "quarter", required = false) Integer quarter
     ) {
+        YearQuarter.validateOptional(year, quarter);
         FileMetadata file = companyAiService.generateAndSaveReport(companyId, year, quarter);
         return ResponseEntity.ok(ApiResponse.ok(AiReportFileResponse.from(file)));
     }
@@ -116,6 +138,7 @@ public class CompanyAiController {
         @Parameter(description = "분기", example = "1")
         @RequestParam("quarter") Integer quarter
     ) {
+        YearQuarter.validateOptional(year, quarter);
         try {
             FileMetadata file = companyAiService.getReportFileById(companyId, year, quarter);
             return serveFile(file);

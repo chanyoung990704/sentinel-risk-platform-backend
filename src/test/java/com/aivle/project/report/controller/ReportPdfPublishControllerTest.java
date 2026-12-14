@@ -26,7 +26,6 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
-@org.junit.jupiter.api.Disabled
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -52,6 +51,7 @@ class ReportPdfPublishControllerTest {
 	@Autowired
 	private FilesRepository filesRepository;
 
+	@org.junit.jupiter.api.Disabled("현재 컨트롤러 매핑이 중단된 구 API의 성공 계약. 재개 시 복구 필요")
 	@Test
 	@DisplayName("관리자 API로 보고서 PDF를 단독 업로드한다")
 	void uploadPdf_shouldPersistReportPdf() throws Exception {

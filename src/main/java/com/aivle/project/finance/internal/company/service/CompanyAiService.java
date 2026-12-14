@@ -1,6 +1,6 @@
 package com.aivle.project.finance.internal.company.service;
 
-import com.aivle.project.foundation.api.util.SimpleMultipartFile;
+import com.aivle.project.finance.api.YearQuarter;
 import com.aivle.project.foundation.api.util.GetOrCreateResolver;
 import com.aivle.project.aiintegration.api.AiGateway;
 import com.aivle.project.aiintegration.api.AiAnalysisResponse;
@@ -9,8 +9,6 @@ import com.aivle.project.finance.internal.company.repository.CompaniesRepository
 import com.aivle.project.storage.api.FileUsageType;
 import com.aivle.project.storage.api.FileMetadata;
 import com.aivle.project.storage.api.FileCatalog;
-import com.aivle.project.storage.api.FileStorageService;
-import com.aivle.project.storage.api.StoredFile;
 import com.aivle.project.finance.api.MetricValueType;
 import com.aivle.project.finance.internal.metric.entity.MetricsEntity;
 import com.aivle.project.finance.internal.metric.repository.MetricsRepository;
@@ -28,6 +26,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
@@ -35,9 +34,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.multipart.MultipartFile;
 
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.domain.PageRequest;
 
 @Slf4j
@@ -46,7 +45,6 @@ import org.springframework.data.domain.PageRequest;
 public class CompanyAiService implements com.aivle.project.finance.api.LegacyFinancialAi {
 
     private final AiGateway aiServerClient;
-    private final FileStorageService fileStorageService;
     private final FileCatalog filesRepository;
     private final CompaniesRepository companiesRepository;
     private final QuartersRepository quartersRepository;
@@ -58,6 +56,14 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
     private final CompanyReportVersionIssueService companyReportVersionIssueService;
     private final CompanyAiReportStoreService companyAiReportStoreService;
     private final StringRedisTemplate redisTemplate;
+
+    // TTL 만료 뒤 다른 작업이 같은 키를 획득할 수 있어 비교와 삭제를 한 번에 수행한다.
+    private static final DefaultRedisScript<Long> RELEASE_LOCK = new DefaultRedisScript<>("""
+        if redis.call('get', KEYS[1]) == ARGV[1] then
+            return redis.call('del', KEYS[1])
+        end
+        return 0
+        """, Long.class);
 
     /**
      * 특정 기업의 AI 재무 분석 예측 결과를 조회하고 저장합니다.
@@ -71,6 +77,7 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
      */
     @Transactional
     public AiAnalysisResponse getCompanyAnalysis(Long companyId, Integer year, Integer quarter) {
+        YearQuarter.validateOptional(year, quarter);
         log.info("Fetching AI analysis for companyId: {}, year: {}, quarter: {}", companyId, year, quarter);
 
         // 1. 기업 존재 확인
@@ -220,6 +227,7 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
      * @return 저장된 파일 엔티티
      */
     public FileMetadata generateAndSaveReport(Long companyId, Integer year, Integer quarter) {
+        YearQuarter.validateOptional(year, quarter);
         log.info("Generating and saving AI report for companyId: {}, year: {}, quarter: {}", companyId, year, quarter);
 
         // 1. 기업 조회
@@ -248,6 +256,7 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
      */
     @Transactional(readOnly = true)
     public FileMetadata getReportFile(String companyCode, Integer year, Integer quarter) {
+        YearQuarter.validateOptional(year, quarter);
         if (year == null || quarter == null) {
             throw new IllegalArgumentException("연도와 분기는 필수입니다.");
         }
@@ -256,24 +265,7 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
         CompaniesEntity company = companiesRepository.findByStockCode(stockCode)
             .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 기업 코드입니다: " + stockCode));
 
-        QuartersEntity quarterEntity = quartersRepository.findByYearAndQuarter(year.shortValue(), quarter.byteValue())
-            .orElseThrow(() -> new IllegalArgumentException("해당 연도/분기 정보가 존재하지 않습니다."));
-
-        CompanyReportsEntity report = companyReportsRepository.findByCompanyIdAndQuarterId(company.getId(), quarterEntity.getId())
-            .orElseThrow(() -> new IllegalArgumentException("해당 분기의 리포트가 존재하지 않습니다."));
-
-        CompanyReportVersionsEntity version = companyReportVersionsRepository
-            .findTopByCompanyReportAndPdfFileIdIsNotNullOrderByVersionNoDesc(report)
-            .orElseThrow(() -> new IllegalArgumentException("해당 분기의 PDF 리포트가 존재하지 않습니다."));
-
-        FileMetadata file = version.getPdfFileId() == null ? null : filesRepository.findById(version.getPdfFileId()).orElse(null);
-        if (file == null) {
-            throw new IllegalArgumentException("리포트 버전은 존재하나 파일이 연결되어 있지 않습니다.");
-        }
-        // Force initialization to prevent LazyInitializationException
-        file.getStorageUrl();
-
-        return file;
+        return findReportPdf(company.getId(), year, quarter);
     }
 
     /**
@@ -287,6 +279,7 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
      */
     @Transactional(readOnly = true)
     public FileMetadata getReportFileById(Long companyId, Integer year, Integer quarter) {
+        YearQuarter.validateOptional(year, quarter);
         if (year == null || quarter == null) {
             throw new IllegalArgumentException("연도와 분기는 필수입니다.");
         }
@@ -294,24 +287,21 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
         CompaniesEntity company = companiesRepository.findById(companyId)
             .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 기업 ID입니다: " + companyId));
 
-        QuartersEntity quarterEntity = quartersRepository.findByYearAndQuarter(year.shortValue(), quarter.byteValue())
-            .orElseThrow(() -> new IllegalArgumentException("해당 연도/분기 정보가 존재하지 않습니다."));
+        return findReportPdf(company.getId(), year, quarter);
+    }
 
-        CompanyReportsEntity report = companyReportsRepository.findByCompanyIdAndQuarterId(company.getId(), quarterEntity.getId())
-            .orElseThrow(() -> new IllegalArgumentException("해당 분기의 리포트가 존재하지 않습니다."));
+    private FileMetadata findReportPdf(Long companyId, Integer year, Integer quarter) {
+        return latestReportPdf(companyId, year, quarter)
+            .orElseThrow(() -> new IllegalArgumentException("조회 가능한 기업 PDF가 없습니다."));
+    }
 
-        CompanyReportVersionsEntity version = companyReportVersionsRepository
-            .findTopByCompanyReportAndPdfFileIdIsNotNullOrderByVersionNoDesc(report)
-            .orElseThrow(() -> new IllegalArgumentException("해당 분기의 PDF 리포트가 존재하지 않습니다."));
-
-        FileMetadata file = version.getPdfFileId() == null ? null : filesRepository.findById(version.getPdfFileId()).orElse(null);
-        if (file == null) {
-            throw new IllegalArgumentException("리포트 버전은 존재하나 파일이 연결되어 있지 않습니다.");
-        }
-        // Force initialization to prevent LazyInitializationException
-        file.getStorageUrl();
-
-        return file;
+    // 생성 전 재사용 판단과 실제 다운로드가 동일한 버전 및 파일 정책을 적용한다.
+    private Optional<FileMetadata> latestReportPdf(Long companyId, int year, int quarter) {
+        return companyReportVersionsRepository.findLatestPdfFileIdsByCompanyIdAndYearAndQuarter(
+                companyId, (short) year, (byte) quarter, PageRequest.of(0, 1))
+            .stream().findFirst()
+            .flatMap(filesRepository::findById)
+            .filter(file -> !file.isDeleted() && file.getUsageType() == FileUsageType.REPORT_PDF);
     }
 
     private QuartersEntity createNewQuarter(int year, int quarter) {
@@ -325,6 +315,7 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
     }
 
     private QuartersEntity getOrCreateQuarter(int year, int quarter) {
+        YearQuarter.validateOptional(year, quarter);
         return GetOrCreateResolver.resolve(
             () -> quartersRepository.findByYearAndQuarter((short) year, (byte) quarter),
             () -> createNewQuarter(year, quarter),
@@ -349,8 +340,7 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
      * @param year 연도 (미지정 시 가장 최근 ACTUAL 분기의 다음 분기)
      * @param quarter 분기 (미지정 시 가장 최근 ACTUAL 분기의 다음 분기)
      */
-    @Async("insightExecutor")
-    @Transactional
+    @Async("reportExecutor")
     public void generateReportAsync(String requestId, Long companyId, Integer year, Integer quarter) {
         processReportGeneration(requestId, companyId, year, quarter);
     }
@@ -362,6 +352,7 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
         log.info("Starting async report generation for requestId: {}, companyId: {}", requestId, companyId);
 
         try {
+            YearQuarter.validateOptional(year, quarter);
             // 기업 조회
             CompaniesEntity company = companiesRepository.findById(companyId)
                 .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 기업 ID입니다: " + companyId));
@@ -391,35 +382,29 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
                 }
             }
 
+            YearQuarter.validateOptional(targetYear, targetQuarter);
             log.info("Target quarter for report: year={}, quarter={}", targetYear, targetQuarter);
 
             String downloadUrl = "/api/companies/" + companyId + "/ai-report/download?year=" + targetYear + "&quarter=" + targetQuarter;
             
-            // 동일 클래스 내부 self-invocation으로 @Transactional(readOnly=true)가 무효화될 수 있어,
-            // 프록시/세션 의존이 없는 ID 조회 쿼리로 선확인한다.
-            Optional<Long> existingFileId = companyReportVersionsRepository
-                .findLatestPdfFileIdsByCompanyIdAndYearAndQuarter(
-                    companyId,
-                    (short) targetYear,
-                    (byte) targetQuarter,
-                    PageRequest.of(0, 1)
-                ).stream().findFirst();
-            if (existingFileId.isPresent()) {
-                log.info("Report already exists for companyId: {}, year: {}, quarter: {}", companyId, targetYear, targetQuarter);
-                aiReportRequestStatusService.updateCompleted(requestId, String.valueOf(existingFileId.get()), downloadUrl);
-                return;
-            }
-            log.info("Report not found. Generating new report for companyId: {}, year: {}, quarter: {}", companyId, targetYear, targetQuarter);
-
             String lockKey = String.format("lock:ai-report:%d:%d:%d", companyId, targetYear, targetQuarter);
-            Boolean acquired = redisTemplate.opsForValue().setIfAbsent(lockKey, "1", java.time.Duration.ofMinutes(2));
-            if (Boolean.FALSE.equals(acquired)) {
+            String owner = UUID.randomUUID().toString();
+            Boolean acquired = redisTemplate.opsForValue().setIfAbsent(lockKey, owner, java.time.Duration.ofMinutes(2));
+            if (!Boolean.TRUE.equals(acquired)) {
                 log.info("Another process is generating report for companyId: {}, year: {}, quarter: {}", companyId, targetYear, targetQuarter);
                 aiReportRequestStatusService.updateFailed(requestId, "Report generation is already in progress");
                 return;
             }
 
             try {
+                // 선행 작업이 저장 후 잠금을 해제한 직후에도 이전 조회 결과로 중복 생성하지 않는다.
+                Optional<FileMetadata> existing = latestReportPdf(companyId, targetYear, targetQuarter);
+                if (existing.isPresent()) {
+                    log.info("Report already exists for companyId: {}, year: {}, quarter: {}", companyId, targetYear, targetQuarter);
+                    aiReportRequestStatusService.updateCompleted(requestId, String.valueOf(existing.get().getId()), downloadUrl);
+                    return;
+                }
+                log.info("Report not found. Generating new report for companyId: {}, year: {}, quarter: {}", companyId, targetYear, targetQuarter);
                 // 보고서가 없을 때만 PROCESSING -> 생성 -> COMPLETED 순서로 처리
                 aiReportRequestStatusService.updateProcessing(requestId);
                 
@@ -433,12 +418,17 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
 
                 log.info("Completed async report generation for requestId: {}", requestId);
             } finally {
-                redisTemplate.delete(lockKey);
+                try {
+                    redisTemplate.execute(RELEASE_LOCK, java.util.List.of(lockKey), owner);
+                } catch (org.springframework.dao.DataAccessException failure) {
+                    // 완료 상태를 실패로 뒤집지 않고 기존 TTL로 회수한다.
+                    log.warn("보고서 잠금 해제 실패, TTL 만료 대기 requestId={}", requestId, failure);
+                }
             }
 
         } catch (Exception e) {
             log.error("Failed async report generation for requestId: {}", requestId, e);
-            aiReportRequestStatusService.updateFailed(requestId, e.getMessage());
+            aiReportRequestStatusService.updateFailed(requestId, "보고서 생성에 실패했습니다.");
         }
     }
 
@@ -447,45 +437,7 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
      */
     @Transactional
     public FileMetadata storeAndLinkReport(Long companyId, int targetYear, int targetQuarter, byte[] pdfContent) {
-        CompaniesEntity company = companiesRepository.findById(companyId)
-            .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 기업 ID입니다: " + companyId));
-
-        // 4. MultipartFile 생성
-        String filename = String.format("report_%s_%d_%d_%s.pdf", company.getStockCode(), targetYear, targetQuarter, LocalDate.now());
-        MultipartFile multipartFile = new SimpleMultipartFile(
-            "file",
-            filename,
-            "application/pdf",
-            pdfContent
-        );
-
-        // 5. 파일 저장 (로컬 또는 S3)
-        String subDir = String.format("reports/%s/%d/%d", company.getStockCode(), targetYear, targetQuarter);
-        StoredFile storedFile = fileStorageService.store(multipartFile, subDir);
-
-        // 6. DB에 파일 메타데이터 저장
-        FileMetadata filesEntity = FileMetadata.create(
-            FileUsageType.REPORT_PDF,
-            storedFile.storageUrl(),
-            storedFile.storageKey(),
-            storedFile.originalFilename(),
-            storedFile.fileSize(),
-            storedFile.contentType()
-        );
-        FileMetadata savedFileEntity = filesRepository.save(filesEntity);
-
-        // 7. 분기 조회 또는 생성
-        QuartersEntity quarterEntity = getOrCreateQuarter(targetYear, targetQuarter);
-
-        // 8. 기업-분기 보고서 조회 또는 생성
-        CompanyReportsEntity report = getOrCreateReport(company, quarterEntity);
-
-        // 9. 새 버전 등록
-        CompanyReportVersionsEntity version = companyReportVersionIssueService.issueNextVersion(report, true, savedFileEntity);
-        log.info("Linked AI report to company_report_versions (ID: {}, Year: {}, Quarter: {}, Version: {})",
-            report.getId(), targetYear, targetQuarter, version.getVersionNo());
-        
-        return savedFileEntity;
+        return companyAiReportStoreService.storeAndLinkReport(companyId, targetYear, targetQuarter, pdfContent);
     }
 
     /**

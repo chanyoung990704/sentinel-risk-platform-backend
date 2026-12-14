@@ -80,8 +80,8 @@ public class AiServerClient implements com.aivle.project.aiintegration.api.AiGat
         }
     }
 
-    @CircuitBreaker(name = "aiServer")
-    @Retry(name = "aiServer")
+    // 장시간 PDF가 짧은 조회용 회로를 열지 않도록 격리한다. 자동 재시도는 하지 않는다.
+    @CircuitBreaker(name = "aiReport")
     @Bulkhead(name = "aiServer", type = Bulkhead.Type.SEMAPHORE)
     public byte[] getAnalysisReportPdf(String companyCode) {
         log.info("Downloading AI analysis report PDF for company: {}", companyCode);
@@ -94,9 +94,15 @@ public class AiServerClient implements com.aivle.project.aiintegration.api.AiGat
         try {
             org.springframework.http.ResponseEntity<byte[]> response = webClient.get()
                 .uri(builder -> builder.path("/api/v1/analysis/{companyCode}/report").build(companyCode))
+                .httpRequest(request -> {
+                    Object nativeRequest = request.getNativeRequest();
+                    if (nativeRequest instanceof reactor.netty.http.client.HttpClientRequest netty) {
+                        netty.responseTimeout(Duration.ofSeconds(95));
+                    }
+                })
                 .retrieve()
                 .toEntity(byte[].class)
-                .timeout(callTimeout)
+                .timeout(Duration.ofSeconds(100))
                 .block();
 
             if (response == null || response.getBody() == null) {

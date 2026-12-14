@@ -163,6 +163,54 @@ for (const state of ['FAILED', '404', '401']) {
   });
 }
 
+for (const reportState of ['FAILED', 'PROCESSING']) test(`일반 보고서 ${reportState} 추적 종료 후 다시 요청할 수 있다`, async ({ page }) => {
+  // given
+  await page.addInitScript(() => localStorage.setItem('sentinel.auth.session', JSON.stringify({ token: 'ui-only', user: { id: 1, role: 'USER' } })));
+  let polls = 0;
+  let downloads = 0;
+  await page.route(url => url.pathname.startsWith('/api/'), async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/ai-reports/file')) {
+      downloads++;
+      return route.fulfill({ status: 404 });
+    }
+    if (path.endsWith('/ai-reports/requests')) {
+      return route.fulfill({ status: 202, json: { success: true, data: { requestId: 'req-1' } } });
+    }
+    if (path.endsWith('/ai-reports/requests/req-1')) {
+      polls++;
+      return route.fulfill({ json: { success: true, data: { status: reportState, message: '완료되지 않았습니다.' } } });
+    }
+    await route.fulfill({ status: 503 });
+  });
+  await page.goto('/companies/1');
+  const generate = page.getByRole('button', { name: 'AI 분석 리포트 생성', exact: true });
+  await expect(generate).toBeEnabled();
+  await page.clock.install();
+
+  // when
+  const accepted = page.waitForResponse(response => response.url().includes('/ai-reports/requests?'));
+  await generate.click();
+  await accepted;
+  await expect(page.getByText(/약 1~2분 소요/)).toBeVisible();
+  const expected = reportState === 'FAILED' ? 1 : 15;
+  for (let i = 0; i < expected; i++) {
+    const next = page.waitForResponse(response => response.url().endsWith('/ai-reports/requests/req-1'));
+    await page.clock.runFor(11000);
+    await next;
+    if (i < expected - 1) await expect(page.getByText('완료되지 않았습니다.')).toBeVisible();
+  }
+
+  // then
+  await expect(page.getByText(reportState === 'FAILED'
+    ? 'AI 분석 리포트 생성에 실패했습니다. 다시 시도해 주세요.'
+    : '보고서 완료를 확인하지 못했습니다. 다시 요청해 주세요.')).toBeVisible();
+  await expect(generate).toBeEnabled();
+  await page.clock.runFor(30000);
+  expect(polls).toBe(expected);
+  expect(downloads).toBe(1);
+});
+
 test('실제 JWT·CORS·Kafka: 응답 유실 재전송/새로고침/본인 PDF/타인 차단/새 입력', async ({ page, browser, request }) => {
   page.on('pageerror', error => console.error('브라우저 오류:', error.message));
   page.on('response', response => { if(response.status() >= 400 && new URL(response.url()).pathname.startsWith('/api/')) console.log('R07_HTTP_FAILURE', response.status(), new URL(response.url()).pathname); });

@@ -14,6 +14,7 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
+@org.springframework.boot.autoconfigure.condition.ConditionalOnProperty(name="app.ai.job.kafka-enabled", havingValue="true")
 @RequiredArgsConstructor
 public class AiJobKafkaConsumer {
 
