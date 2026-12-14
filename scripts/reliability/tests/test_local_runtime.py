@@ -58,6 +58,9 @@ class LocalEnvironmentTest(unittest.TestCase):
         with patch.object(runtime, "WORKSPACE", self.root):
             base = runtime.environment()
             application = runtime.application_environment()
+            demo = runtime.application_environment(demo=True)
+        self.assertEqual("local,demo", demo["SPRING_PROFILES_ACTIVE"])
+        self.assertNotIn("CUSTOM_REPORT_MESSAGING_ENABLED", demo)
         # then: 컴포넌트 시험에 자동 작업자가 섞이지 않는다.
         self.assertNotIn("CUSTOM_REPORT_MESSAGING_ENABLED", base)
         self.assertNotIn("CUSTOM_REPORT_WORKER_ENABLED", base)

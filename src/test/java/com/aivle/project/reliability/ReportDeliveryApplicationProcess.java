@@ -43,7 +43,7 @@ public final class ReportDeliveryApplicationProcess {
 		}
 	}
 	public static final class ArtifactBoundary extends com.aivle.project.reporting.internal.messaging.outbox.OutboxWriter {
-		public ArtifactBoundary(org.springframework.jdbc.core.JdbcTemplate jdbc,ObjectMapper mapper){super(jdbc,mapper);}
+		public ArtifactBoundary(org.springframework.jdbc.core.JdbcTemplate jdbc,ObjectMapper mapper){super(jdbc,mapper,false,true,false);}
 		@Override public void append(com.aivle.project.reporting.internal.messaging.outbox.ReportEvent event){
 			super.append(event);
 			if(event.eventType()==com.aivle.project.reporting.api.ReportEventType.STATUS_CHANGED && event.payload().status()==com.aivle.project.reporting.api.ReportRequestStatus.SUCCEEDED)Runtime.getRuntime().halt(96);

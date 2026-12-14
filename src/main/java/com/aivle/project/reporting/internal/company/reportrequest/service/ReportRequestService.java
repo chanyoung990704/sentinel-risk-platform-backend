@@ -19,8 +19,11 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 @Service public class ReportRequestService implements com.aivle.project.reporting.api.ReportingCommands {
+	private final com.aivle.project.reporting.internal.company.reportjob.repository.ReportJobRepository jobs;
 	private final ReportRequestRepository repository;private final ReportAdmissionService admission;private final OutboxWriter outbox;private final ObjectMapper mapper;private final TransactionTemplate transaction;
-	public ReportRequestService(ReportRequestRepository repository,ReportAdmissionService admission,OutboxWriter outbox,ObjectMapper mapper,PlatformTransactionManager manager){this.repository=repository;this.admission=admission;this.outbox=outbox;this.mapper=mapper;transaction=new TransactionTemplate(manager);transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);}
+	public ReportRequestService(ReportRequestRepository repository,ReportAdmissionService admission,OutboxWriter outbox,ObjectMapper mapper,PlatformTransactionManager manager,
+		com.aivle.project.reporting.internal.company.reportjob.repository.ReportJobRepository jobs){
+		this.jobs=jobs;this.repository=repository;this.admission=admission;this.outbox=outbox;this.mapper=mapper;transaction=new TransactionTemplate(manager);transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);}
 	public AcceptedReportRequest accept(Long userId,Long companyId,String key,CustomReportCommand command) {
 		if(userId==null||companyId==null||key==null||!key.matches("[A-Za-z0-9._:-]{8,128}")||command==null||command.additionalInstructions()==null)throw invalid();
 		String text=command.additionalInstructions().replace("\r\n","\n").strip();int length=text.codePointCount(0,text.length());
@@ -37,7 +40,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 			try{QuarterCalculator.parseQuarterKey(quarter);}catch(IllegalArgumentException invalid){throw invalid();}
 			repository.requireValues(source.id(),companyId,quarter);admission.acquire(userId,capacity);
 			var request=new ReportRequestEntity(UUID.randomUUID(),userId,companyId,quarter,source.id(),keyHash,inputHash,text,ReportRequestStatus.ACCEPTED,1,true);
-			repository.insert(request);outbox.append(outbox.event(request,ReportEventType.REQUEST_ACCEPTED));return accepted(request);
+			repository.insert(request);
+			if (outbox.usesDirectJob()) {
+				// 접수와 실행 대기 등록을 같은 트랜잭션으로 묶어 재시작 후에도 스캔할 수 있다.
+				if (!jobs.createIfAbsent(request.id())) throw new IllegalStateException("작업 등록 실패");
+				return accepted(repository.transition(request.id(), ReportRequestStatus.ENQUEUED, null, null));
+			}
+			outbox.append(outbox.event(request,ReportEventType.REQUEST_ACCEPTED));
+			return accepted(request);
 		});}catch(DuplicateKeyException race){var committed=repository.findByKey(userId,keyHash);if(committed.isPresent())return replay(committed.get(),companyId,inputHash);throw race;}
 	}
 	private AcceptedReportRequest replay(ReportRequestEntity r,long company,String hash){if(r.companyId()!=company||!r.inputHash().equals(hash))throw new ReportRequestException(ReportRequestException.Code.CONFLICT);return accepted(r);}

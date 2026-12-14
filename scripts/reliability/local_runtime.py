@@ -148,9 +148,12 @@ def compose(args, capture=False):
         env=environment(), check=True, capture_output=capture, text=True)
 
 
-def application_environment():
+def application_environment(demo=False):
     # 앱만 durable pipeline을 활성화한다. Gradle/관리 CLI의 환경에는 주입하지 않는다.
     env = environment()
+    if demo:
+        env.update(SPRING_PROFILES_ACTIVE="local,demo")
+        return env
     env.update(CUSTOM_REPORT_MESSAGING_ENABLED="true", CUSTOM_REPORT_WORKER_ENABLED="true",
         CUSTOM_REPORT_MESSAGING_AUTO_STARTUP="true")
     return env
@@ -199,7 +202,7 @@ def stop_app():
     raise RuntimeError("Application did not stop within 30s; process retained for inspection")
 
 
-def start_app():
+def start_app(demo=False):
     if owned_process() is not None:
         raise RuntimeError("Application is already running")
     with socket.socket() as probe:
@@ -210,7 +213,7 @@ def start_app():
         raise RuntimeError("Expected exactly one bootJar")
     with (STATE / "app.log").open("a") as output:
         process = subprocess.Popen(["java", "-Xms128m", "-Xmx512m", "-jar", str(jars[0])], cwd=WORKSPACE,
-            env=application_environment(), stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+            env=application_environment(demo), stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
     (STATE / "app.pid").write_text(str(process.pid))
     for _ in range(120):
         if process.poll() is not None:
@@ -229,13 +232,16 @@ def start_app():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["setup", "up", "verify", "start-app", "stop-app", "down"])
+    parser.add_argument("action", choices=["setup", "demo", "up", "verify", "start-app", "stop-app", "down"])
     args = parser.parse_args()
     if os.name != "posix":
         raise SystemExit("Run inside WSL Ubuntu or use local.ps1")
     sync_workspace()
     setup()
-    if args.action == "up":
+    if args.action == "demo":
+        compose(["up", "-d", "--build", "--wait", "--wait-timeout", "180", "mysql", "redis", "mock-ai"])
+        print(json.dumps(start_app(demo=True)))
+    elif args.action == "up":
         owned_ports = compose(["ps", "--format", "json"], True).stdout
         for port in PORTS:
             if f'"PublishedPort":{port}' in owned_ports.replace(" ", ""):

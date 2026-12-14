@@ -1,0 +1,24 @@
+# local,demo 순서로 사용한다. 브로커와 CDC를 사용하지 않는 단일 앱 데모.
+app:
+  ai:
+    job:
+      kafka-enabled: false
+spring:
+  kafka:
+    listener:
+      auto-startup: false
+    admin:
+      auto-create: false
+custom-report:
+  messaging:
+    enabled: false
+    direct-job: true
+  status-cache:
+    enabled: false
+  worker:
+    enabled: true
+    workers: 1
+    recovery-scan-millis: 2000
+  admission:
+    global-limit: 10
+    user-limit: 2
