@@ -1,0 +1,104 @@
+{
+  "title": "SENTINEL | 조회 부하와 연결 대기",
+  "uid": "sentinel-k6",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "목표 요청량 · RPS",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "sentinel"
+      },
+      "targets": [
+        {
+          "expr": "sentinel_rate",
+          "legendFormat": "{{mode}} rate",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HikariCP · 사용 및 대기",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "sentinel"
+      },
+      "targets": [
+        {
+          "expr": "sentinel_active",
+          "legendFormat": "{{mode}} active",
+          "refId": "A"
+        },
+        {
+          "expr": "sentinel_pending",
+          "legendFormat": "{{mode}} pending",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "JVM CPU · %",
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "sentinel"
+      },
+      "targets": [
+        {
+          "expr": "sentinel_cpu_percent",
+          "legendFormat": "{{mode}} cpu_percent",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "JVM 힙 · MiB",
+      "gridPos": {
+        "x": 12,
+        "y": 9,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "sentinel"
+      },
+      "targets": [
+        {
+          "expr": "sentinel_heap_mib",
+          "legendFormat": "{{mode}} heap_mib",
+          "refId": "A"
+        }
+      ]
+    }
+  ],
+  "time": {
+    "from": "now-5m",
+    "to": "now"
+  }
+}

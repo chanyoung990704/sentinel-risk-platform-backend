@@ -8,7 +8,8 @@ import com.aivle.project.aiintegration.api.ExternalAiUnavailableException;
 import io.github.resilience4j.bulkhead.annotation.Bulkhead;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
-import io.github.resilience4j.retry.annotation.Retry;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
+import reactor.util.retry.Retry;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -31,12 +32,15 @@ public class AiServerClient implements com.aivle.project.aiintegration.api.AiGat
     private final long mockLatencyMs;
     private final Duration callTimeout;
 
+    @Value("${ai.server.read.retry-delay-ms:300}")
+    private long retryDelayMs = 300;
+
     @Autowired
     public AiServerClient(
         @Qualifier("aiWebClient") WebClient aiWebClient,
         @Value("${ai.server.mock.enabled:false}") boolean mockEnabled,
         @Value("${ai.server.mock.latency-ms:0}") long mockLatencyMs,
-        @Value("${ai.server.http.call-timeout-ms:10000}") long callTimeoutMs
+        @Value("${ai.server.read.attempt-timeout-ms:2000}") long callTimeoutMs
     ) {
         this(aiWebClient, mockEnabled, mockLatencyMs, Duration.ofMillis(callTimeoutMs));
     }
@@ -58,9 +62,8 @@ public class AiServerClient implements com.aivle.project.aiintegration.api.AiGat
         this.callTimeout = callTimeout;
     }
 
-    @CircuitBreaker(name = "aiServer")
-    @Retry(name = "aiServer")
-    @Bulkhead(name = "aiServer", type = Bulkhead.Type.SEMAPHORE)
+    @CircuitBreaker(name = "aiRead")
+    @Bulkhead(name = "aiRead", type = Bulkhead.Type.SEMAPHORE)
     public AiAnalysisResponse getPrediction(String companyCode) {
         log.info("Requesting AI prediction for company: {}", companyCode);
 
@@ -82,7 +85,7 @@ public class AiServerClient implements com.aivle.project.aiintegration.api.AiGat
 
     // 장시간 PDF가 짧은 조회용 회로를 열지 않도록 격리한다. 자동 재시도는 하지 않는다.
     @CircuitBreaker(name = "aiReport")
-    @Bulkhead(name = "aiServer", type = Bulkhead.Type.SEMAPHORE)
+    @Bulkhead(name = "aiReport", type = Bulkhead.Type.SEMAPHORE)
     public byte[] getAnalysisReportPdf(String companyCode) {
         log.info("Downloading AI analysis report PDF for company: {}", companyCode);
 
@@ -123,9 +126,8 @@ public class AiServerClient implements com.aivle.project.aiintegration.api.AiGat
         }
     }
 
-    @CircuitBreaker(name = "aiServer")
-    @Retry(name = "aiServer")
-    @Bulkhead(name = "aiServer", type = Bulkhead.Type.SEMAPHORE)
+    @CircuitBreaker(name = "aiRead")
+    @Bulkhead(name = "aiRead", type = Bulkhead.Type.SEMAPHORE)
     public AiHealthScoreResponse getHealthScore(String companyCode) {
         log.info("Requesting AI health score for company: {}", companyCode);
 
@@ -145,9 +147,8 @@ public class AiServerClient implements com.aivle.project.aiintegration.api.AiGat
         }
     }
 
-    @CircuitBreaker(name = "aiServer")
-    @Retry(name = "aiServer")
-    @Bulkhead(name = "aiServer", type = Bulkhead.Type.SEMAPHORE)
+    @CircuitBreaker(name = "aiRead")
+    @Bulkhead(name = "aiRead", type = Bulkhead.Type.SEMAPHORE)
     public AiSignalResponse getSignals(String companyCode, String period) {
         log.info("Requesting AI signals for company: {} (period: {})", companyCode, period);
 
@@ -168,9 +169,8 @@ public class AiServerClient implements com.aivle.project.aiintegration.api.AiGat
         }
     }
 
-    @CircuitBreaker(name = "aiServer")
-    @Retry(name = "aiServer")
-    @Bulkhead(name = "aiServer", type = Bulkhead.Type.SEMAPHORE)
+    @CircuitBreaker(name = "aiRead")
+    @Bulkhead(name = "aiRead", type = Bulkhead.Type.SEMAPHORE)
     public AiCommentResponse getAiComment(String companyCode, String period) {
         log.info("Requesting AI comment for company: {} (period: {})", companyCode, period);
 
@@ -200,13 +200,43 @@ public class AiServerClient implements com.aivle.project.aiintegration.api.AiGat
             .uri(uriFunction)
             .retrieve()
             .bodyToMono(responseType)
+            .switchIfEmpty(reactor.core.publisher.Mono.error(new IllegalStateException("Empty AI response")))
             .timeout(callTimeout)
+            // 회로와 세마포어는 재시도 전체를 한 번의 논리적 요청으로 본다.
+            .retryWhen(Retry.backoff(2, Duration.ofMillis(retryDelayMs))
+                .multiplier(3).jitter(0.25)
+                .filter(this::isTransient)
+                .onRetryExhaustedThrow((spec, signal) -> signal.failure()))
+            .timeout(Duration.ofSeconds(5))
             .block();
     }
 
+    private boolean isTransient(Throwable error) {
+        if (error instanceof WebClientResponseException response) {
+            return switch (response.getStatusCode().value()) {
+                case 502, 503, 504 -> true;
+                default -> false;
+            };
+        }
+        return error instanceof java.util.concurrent.TimeoutException
+            || containsCause(error, io.netty.handler.timeout.ReadTimeoutException.class)
+            || containsCause(error, java.net.ConnectException.class)
+            || containsCause(error, java.net.SocketException.class)
+            || containsCause(error, reactor.netty.http.client.PrematureCloseException.class);
+    }
+
     private ExternalAiUnavailableException toExternalAiUnavailable(Throwable throwable) {
+        if (throwable instanceof WebClientResponseException response && response.getStatusCode().is4xxClientError()) {
+            return new ClientRejection(throwable);
+        }
         String reasonCode = resolveReasonCode(throwable);
         return new ExternalAiUnavailableException("AI Server connection failed", reasonCode, throwable);
+    }
+
+    public static final class ClientRejection extends ExternalAiUnavailableException {
+        ClientRejection(Throwable cause) {
+            super("AI request rejected", "AI_REQUEST_REJECTED", cause);
+        }
     }
 
     private String resolveReasonCode(Throwable throwable) {

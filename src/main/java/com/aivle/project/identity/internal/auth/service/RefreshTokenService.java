@@ -18,6 +18,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import lombok.RequiredArgsConstructor;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,7 +68,6 @@ public class RefreshTokenService {
 		);
 
 		storeRedis(cache);
-		storeSession(cache.userId(), tokenHash);
 		storeEntity(cache);
 		return cache;
 	}
@@ -88,7 +89,6 @@ public class RefreshTokenService {
 		RefreshTokenCache rotated = current.rotate(newTokenHash, now, expiresAt);
 
 		storeRedis(rotated);
-		storeSession(rotated.userId(), newTokenHash);
 		storeEntity(rotated);
 		return rotated;
 	}
@@ -149,6 +149,8 @@ public class RefreshTokenService {
 				return;
 			}
 			redisTemplate.opsForValue().set(redisKey(cache.token()), json, java.time.Duration.ofMillis(ttlMillis));
+			redisTemplate.execute(REGISTER_SESSION, List.of(sessionKey(cache.userId())), cache.token(),
+				Long.toString(ttlMillis), Long.toString(jwtTokenService.getRefreshTokenExpirationSeconds() * 1000L));
 		} catch (JsonProcessingException ex) {
 			throw new IllegalStateException("Refresh Token 캐시 직렬화에 실패했습니다", ex);
 		}
@@ -182,7 +184,6 @@ public class RefreshTokenService {
 			legacyCache.lastUsedAt()
 		);
 		storeRedis(migratedCache);
-		storeSession(migratedCache.userId(), tokenHash);
 		redisTemplate.delete(redisKey(legacyIdentifier));
 		redisTemplate.opsForSet().remove(sessionKey(migratedCache.userId()), legacyIdentifier);
 		return migratedCache;
@@ -219,7 +220,6 @@ public class RefreshTokenService {
 			issuedAt
 		);
 		storeRedis(cache);
-		storeSession(cache.userId(), cache.token());
 		return cache;
 	}
 
@@ -259,9 +259,8 @@ public class RefreshTokenService {
 		refreshTokenRepository.save(entity);
 	}
 
-	private void storeSession(Long userId, String tokenIdentifier) {
-		redisTemplate.opsForSet().add(sessionKey(userId), tokenIdentifier);
-	}
+	private static final RedisScript<Long> REGISTER_SESSION = RedisScript.of(
+		new ClassPathResource("redis/register-session.lua"), Long.class);
 
 	private String redisKey(String refreshToken) {
 		return String.format(REFRESH_TOKEN_KEY, refreshToken);

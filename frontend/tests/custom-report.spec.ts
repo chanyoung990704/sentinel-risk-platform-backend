@@ -163,7 +163,7 @@ for (const state of ['FAILED', '404', '401']) {
   });
 }
 
-for (const reportState of ['FAILED', 'PROCESSING']) test(`일반 보고서 ${reportState} 추적 종료 후 다시 요청할 수 있다`, async ({ page }) => {
+for (const reportState of ['FAILED', 'PROCESSING', 'COMPLETED']) test(`일반 보고서 ${reportState} 상태에 맞게 다운로드 또는 추적 종료`, async ({ page }) => {
   // given
   await page.addInitScript(() => localStorage.setItem('sentinel.auth.session', JSON.stringify({ token: 'ui-only', user: { id: 1, role: 'USER' } })));
   let polls = 0;
@@ -177,9 +177,12 @@ for (const reportState of ['FAILED', 'PROCESSING']) test(`일반 보고서 ${rep
     if (path.endsWith('/ai-reports/requests')) {
       return route.fulfill({ status: 202, json: { success: true, data: { requestId: 'req-1' } } });
     }
+    if (path.endsWith('/ai-reports/requests/req-1/file')) {
+      return route.fulfill({ contentType: 'application/pdf', body: '%PDF-1.4' });
+    }
     if (path.endsWith('/ai-reports/requests/req-1')) {
       polls++;
-      return route.fulfill({ json: { success: true, data: { status: reportState, message: '완료되지 않았습니다.' } } });
+      return route.fulfill({ json: { success: true, data: { status: reportState, downloadUrl: '/api/companies/1/ai-reports/requests/req-1/file', message: '완료되지 않았습니다.' } } });
     }
     await route.fulfill({ status: 503 });
   });
@@ -193,6 +196,14 @@ for (const reportState of ['FAILED', 'PROCESSING']) test(`일반 보고서 ${rep
   await generate.click();
   await accepted;
   await expect(page.getByText(/약 1~2분 소요/)).toBeVisible();
+  if (reportState === 'COMPLETED') {
+    const download = page.waitForEvent('download');
+    await page.clock.runFor(11000);
+    expect((await download).suggestedFilename()).toMatch(/report_.*pdf$/);
+    expect(downloads).toBe(1);
+    expect(polls).toBe(1);
+    return;
+  }
   const expected = reportState === 'FAILED' ? 1 : 15;
   for (let i = 0; i < expected; i++) {
     const next = page.waitForResponse(response => response.url().endsWith('/ai-reports/requests/req-1'));

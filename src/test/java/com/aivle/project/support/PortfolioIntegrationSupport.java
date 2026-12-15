@@ -22,7 +22,7 @@ public abstract class PortfolioIntegrationSupport {
     @Autowired protected StringRedisTemplate runtimeRedis;
 
     @DynamicPropertySource
-    static void runtimeProperties(DynamicPropertyRegistry registry) {
+    public static void runtimeProperties(DynamicPropertyRegistry registry) {
         // 독립 운영/복원 시험도 같은 애플리케이션 설정 경로를 사용한다.
         String secrets=System.getenv().getOrDefault("PORTFOLIO_SECRET_DIR",Path.of(System.getProperty("user.home"),".local/share/sentinel/portfolio/secrets").toString());
         registry.add("PORTFOLIO_SECRET_DIR",()->secrets);

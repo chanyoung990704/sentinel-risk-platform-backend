@@ -133,7 +133,8 @@ class RefreshTokenServiceTest {
 		assertThat(cache.userId()).isEqualTo(USER_ID);
 		assertThat(cache.deviceId()).isEqualTo("default");
 		verify(valueOperations).set(eq("refresh:" + tokenHash), any(String.class), any(Duration.class));
-		verify(setOperations).add("sessions:" + USER_ID, tokenHash);
+		verify(redisTemplate).execute(any(org.springframework.data.redis.core.script.RedisScript.class),
+			eq(List.of("sessions:" + USER_ID)), eq(tokenHash), anyString(), anyString());
 	}
 
 	@Test

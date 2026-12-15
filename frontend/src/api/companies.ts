@@ -156,9 +156,11 @@ export const getCompanyAiAnalysis = async (
 
 export const downloadCompanyAiReport = async (
   companyId: string,
-  params: { year: number; quarter: number; userId?: string },
+  params: { year: number; quarter: number; userId?: string; requestId?: string },
 ): Promise<Blob> => {
-  const url = buildUrl(`/api/companies/${companyId}/ai-reports/file`, params);
+  const url = params.requestId
+    ? buildUrl(`/api/companies/${companyId}/ai-reports/requests/${encodeURIComponent(params.requestId)}/file`)
+    : buildUrl(`/api/companies/${companyId}/ai-reports/file`, params);
   const token = getAuthToken();
   const response = await fetch(url, {
     method: 'GET',

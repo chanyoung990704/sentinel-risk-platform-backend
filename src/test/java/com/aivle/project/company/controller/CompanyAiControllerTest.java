@@ -45,7 +45,7 @@ class CompanyAiControllerTest {
     private com.aivle.project.storage.api.FileStreamService fileStreamService;
 
     @MockBean
-    private com.aivle.project.aiintegration.api.AiJobs aiJobDispatchService;
+    private com.aivle.project.finance.api.GeneralReportRequests requests;
 
     @Test
     @DisplayName("ROLE_USER로 기업 AI 분석을 조회한다")
@@ -129,7 +129,7 @@ class CompanyAiControllerTest {
             1024L,
             "application/pdf"
         );
-        given(companyAiService.generateAndSaveReport(5930L, null, null)).willReturn(file);
+        given(requests.generateNow(5930L, null, null)).willReturn(java.util.Optional.of(file));
 
         // when & then
         mockMvc.perform(post("/api/companies/5930/ai-report")
@@ -151,7 +151,7 @@ class CompanyAiControllerTest {
             1024L,
             "application/pdf"
         );
-        given(companyAiService.generateAndSaveReport(5930L, null, null)).willReturn(file);
+        given(requests.generateNow(5930L, null, null)).willReturn(java.util.Optional.of(file));
 
         // when & then
         mockMvc.perform(post("/api/companies/5930/ai-reports")
@@ -172,7 +172,7 @@ class CompanyAiControllerTest {
             1024L,
             "application/pdf"
         );
-        given(companyAiService.generateAndSaveReport(5930L, 2026, 1)).willReturn(file);
+        given(requests.generateNow(5930L, 2026, 1)).willReturn(java.util.Optional.of(file));
 
         // when & then
         mockMvc.perform(post("/api/companies/5930/ai-report")
@@ -195,7 +195,7 @@ class CompanyAiControllerTest {
             1024L,
             "application/pdf"
         );
-        given(companyAiService.generateAndSaveReport(5930L, null, null)).willReturn(file);
+        given(requests.generateNow(5930L, null, null)).willReturn(java.util.Optional.of(file));
 
         // when & then
         mockMvc.perform(post("/api/companies/5930/ai-report")
@@ -314,6 +314,6 @@ class CompanyAiControllerTest {
         mockMvc.perform(request.param("year", String.valueOf(year)).param("quarter", String.valueOf(quarter))
                 .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))))
             .andExpect(status().isBadRequest());
-        org.mockito.Mockito.verifyNoInteractions(companyAiService, aiJobDispatchService);
+        org.mockito.Mockito.verifyNoInteractions(companyAiService, requests);
     }
 }

@@ -14,6 +14,8 @@ import org.springframework.data.jpa.repository.Query;
  */
 public interface CompanyReportVersionsRepository extends JpaRepository<CompanyReportVersionsEntity, Long> {
 
+	boolean existsByCompanyReportCompanyIdAndPdfFileIdAndDataSnapshotIdIsNull(Long companyId, Long fileId);
+
 	@org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
 	Optional<CompanyReportVersionsEntity> findTopByCompanyReportOrderByVersionNoDesc(CompanyReportsEntity companyReport);
 

@@ -49,6 +49,9 @@ import static org.mockito.Mockito.verify;
 @ExtendWith(MockitoExtension.class)
 class CompanyAiServiceTest {
 
+    @Mock
+    private org.springframework.transaction.support.TransactionOperations transactions;
+
     @InjectMocks
     private CompanyAiService companyAiService;
 
@@ -118,7 +121,7 @@ class CompanyAiServiceTest {
         // then
         assertThat(result).isEqualTo(response);
         verify(aiServerClient).getPrediction(companyCode);
-        // saveAiPredictions가 실행되지만 try-catch로 인해 예외가 발생해도 테스트는 통과됨
+        verify(transactions).executeWithoutResult(any());
     }
 
     @Test
@@ -354,7 +357,7 @@ class CompanyAiServiceTest {
         verify(aiReportRequestStatusService).updateCompleted(
             requestId,
             "55",
-            "/api/companies/1/ai-report/download?year=2026&quarter=1"
+            "/api/companies/1/ai-reports/requests/req-1/file"
         );
         verify(aiServerClient, org.mockito.Mockito.never()).getAnalysisReportPdf(any());
     }
@@ -429,6 +432,7 @@ class CompanyAiServiceTest {
             ReflectionTestUtils.setField(companyAiService, "redisTemplate", redis);
             var company = CompaniesEntity.create("00000001", "테스트", null, "005930", LocalDate.now());
             given(companiesRepository.findById(id)).willReturn(Optional.of(company));
+            given(aiReportRequestStatusService.updateProcessing("test")).willReturn(true);
             given(aiServerClient.getAnalysisReportPdf("005930")).willAnswer(call -> {
                 assertThat(redis.hasKey(key)).isTrue();
                 if (successor) redis.opsForValue().set(key, "successor", java.time.Duration.ofMinutes(1));

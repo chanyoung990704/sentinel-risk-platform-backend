@@ -19,6 +19,7 @@ import com.aivle.project.finance.internal.report.service.CompanyReportVersionIss
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -42,7 +43,8 @@ public class CompanyAiReportStoreService {
     /**
      * 다운로드된 PDF 내용을 스토리지와 DB에 저장하고 보고서 버전에 연결합니다.
      */
-    @Transactional
+    // 다른 보고서의 최초 버전이 같은 인덱스 간격을 잠그지 않도록 한다. 보고서 행 잠금은 유지한다.
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public FileMetadata storeAndLinkReport(Long companyId, int targetYear, int targetQuarter, byte[] pdfContent) {
         YearQuarter.validateOptional(targetYear, targetQuarter);
         CompaniesEntity company = companiesRepository.findById(companyId)

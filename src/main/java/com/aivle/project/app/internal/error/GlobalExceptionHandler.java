@@ -45,6 +45,12 @@ public class GlobalExceptionHandler {
 		return buildResponse(ex.getErrorCode(), request.getRequestURI());
 	}
 
+	@ExceptionHandler({io.github.resilience4j.circuitbreaker.CallNotPermittedException.class,
+		io.github.resilience4j.bulkhead.BulkheadFullException.class})
+	public ResponseEntity<ApiResponse<Void>> handleCapacityLimit(HttpServletRequest request) {
+		return buildResponse(CommonErrorCode.COMMON_503, request.getRequestURI());
+	}
+
 	@ExceptionHandler(ExternalAiUnavailableException.class)
 	public ResponseEntity<ApiResponse<Void>> handleExternalAiUnavailable(
 		ExternalAiUnavailableException ex,

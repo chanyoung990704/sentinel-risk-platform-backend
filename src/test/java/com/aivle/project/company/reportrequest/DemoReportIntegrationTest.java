@@ -180,15 +180,49 @@ class DemoReportIntegrationTest extends ReportFlowIntegrationSupport {
         String first = submit(2200, 202);
         long accepted = System.nanoTime();
         long arrived = arrivals.poll(5, TimeUnit.SECONDS);
-        waitFor(submit(2200, 202), "FAILED");
+        assertThat(submit(2200, 202)).isEqualTo(first);
         String second = submit(2201, 202);
         assertThat(arrivals.poll(5, TimeUnit.SECONDS)).isNotNull();
+        assertThat(submit(2200, 202)).isEqualTo(first);
+        mvc.perform(post("/api/companies/" + company + "/ai-reports")
+            .param("year", "2200").param("quarter", "1")
+            .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+            .andExpect(status().isConflict());
+        assertThat(statuses.forCompany(company + 1, first)).isEmpty();
         submit(2202, 503);
         waitFor(first, "COMPLETED");
+        assertThat(redis.getExpire("ai:report:request:" + first)).isBetween(3580L, 3600L);
+        assertThat(redis.getExpire("ai:report:scope:" + first)).isBetween(3580L, 3600L);
         System.out.printf(Locale.ROOT, "DEMO slow %d %.3f %.3f %.3f%n", delay,
             (accepted-start)/1e6, (arrived-start)/1e6, (System.nanoTime()-start)/1e6);
         waitFor(second, "COMPLETED");
         verify(store, times(1)).storeAndLinkReport(eq(company), eq(2200), eq(1), any());
         assertThat(arrivals).isEmpty();
+        delay = 50;
+        waitFor(submit(2202, 202), "COMPLETED");
+        assertThat(arrivals.poll()).isNotNull();
+    }
+
+    @Autowired org.springframework.data.redis.core.StringRedisTemplate redis;
+
+    @Test void expiredOwnerCannotRemoveItsSuccessor() {
+        // given
+        var period = new com.aivle.project.finance.api.YearQuarter(2210, 1);
+        var old = statuses.claim(company, period);
+        statuses.submitted(old);
+        redis.expire(old.activeKey(), java.time.Duration.ZERO);
+        // when
+        var next = statuses.claim(company, period);
+        statuses.submitted(next);
+        statuses.updateFailed(old.id(), "expired");
+        assertThat(redis.getExpire("ai:report:request:" + old.id())).isBetween(580L, 600L);
+        assertThat(redis.getExpire("ai:report:scope:" + old.id())).isBetween(580L, 600L);
+        // then
+        assertThat(next.owner()).isTrue();
+        assertThat(statuses.claim(company, period).id()).isEqualTo(next.id());
+        statuses.failIfPending(next.id());
+        var retry = statuses.claim(company, period);
+        assertThat(retry.owner()).isTrue();
+        statuses.failIfPending(retry.id());
     }
 }

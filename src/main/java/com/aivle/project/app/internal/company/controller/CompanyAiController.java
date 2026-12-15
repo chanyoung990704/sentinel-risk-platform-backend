@@ -1,13 +1,11 @@
 package com.aivle.project.app.internal.company.controller;
-
 import com.aivle.project.finance.api.YearQuarter;
 import com.aivle.project.foundation.api.dto.ApiResponse;
 import com.aivle.project.aiintegration.api.AiAnalysisResponse;
 import com.aivle.project.finance.api.AiReportFileResponse;
 import com.aivle.project.finance.api.AiReportRequestResponse;
 import com.aivle.project.finance.api.AiReportStatusResponse;
-import com.aivle.project.aiintegration.api.AiJobs;
-import com.aivle.project.finance.api.LegacyReportStatuses;
+import com.aivle.project.finance.api.GeneralReportRequests;
 import com.aivle.project.finance.api.LegacyFinancialAi;
 import com.aivle.project.storage.api.FileMetadata;
 import com.aivle.project.storage.api.FileStreamService;
@@ -18,7 +16,6 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import java.io.InputStream;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.HttpHeaders;
@@ -44,8 +41,7 @@ public class CompanyAiController {
 
     private final LegacyFinancialAi companyAiService;
     private final FileStreamService fileStreamService;
-    private final LegacyReportStatuses aiReportRequestStatusService;
-    private final AiJobs aiJobDispatchService;
+    private final GeneralReportRequests requests;
 
     @GetMapping({"/{companyId}/analysis", "/{companyId}/ai-analysis"})
     @Operation(summary = "기업 AI 분석 조회", description = "기업 ID로 AI 예측 분석 결과를 조회합니다. 연도와 분기를 입력하면 해당 시점의 예측치를 조회하며, 미입력 시 최신 실적 기준 다음 분기를 조회합니다.", security = @SecurityRequirement(name = "bearerAuth"))
@@ -63,7 +59,7 @@ public class CompanyAiController {
     }
 
     @PostMapping({"/{companyId}/ai-reports/requests", "/{companyId}/ai-report/request"})
-    @Operation(summary = "AI 리포트 생성 요청", description = "AI 리포트 생성을 비동기로 요청합니다. 반환된 requestId로 상태를 확인할 수 있습니다.", security = @SecurityRequirement(name = "bearerAuth"))
+    @Operation(summary = "AI 리포트 생성 요청", description = "AI 리포트 생성을 비동기로 요청합니다. 같은 기업과 분기의 진행 중인 일반 보고서는 requestId를 공유합니다. 신규 작업을 접수할 수 없으면 503을 반환합니다.", security = @SecurityRequirement(name = "bearerAuth"))
     public ResponseEntity<ApiResponse<AiReportRequestResponse>> requestAiReport(
         @Parameter(description = "기업 ID", example = "1")
         @PathVariable("companyId") Long companyId,
@@ -73,48 +69,34 @@ public class CompanyAiController {
         @RequestParam(value = "quarter", required = false) Integer quarter
     ) {
         YearQuarter.validateOptional(year, quarter);
-        String requestId = UUID.randomUUID().toString();
-        aiReportRequestStatusService.createPending(requestId, companyId.toString(), year, quarter);
-        var dispatched = aiJobDispatchService.dispatchReport(requestId, companyId, year, quarter);
-        if (dispatched.isEmpty()) {
-            try {
-                companyAiService.generateReportAsync(requestId, companyId, year, quarter);
-            } catch (org.springframework.core.task.TaskRejectedException busy) {
-                aiReportRequestStatusService.failIfPending(requestId);
-                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+        String requestId;
+        try {
+            requestId = requests.submit(companyId, year, quarter);
+        } catch (org.springframework.core.task.TaskRejectedException | org.springframework.dao.DataAccessException busy) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .header(HttpHeaders.RETRY_AFTER, "30")
                     .body(ApiResponse.fail(com.aivle.project.foundation.api.error.ErrorResponse.of(
                         "REPORT_BUSY", "보고서 생성 중입니다. 잠시 후 다시 요청해 주세요.",
                         "/api/companies/" + companyId + "/ai-reports/requests")));
-            }
-        } else {
-            // ACK 유실과 미전송을 구별할 수 없으므로 로컬 중복 실행을 피한다.
-            dispatched.get().exceptionallyAsync(error -> {
-                aiReportRequestStatusService.failIfPending(requestId);
-                return null;
-            }).exceptionally(error -> {
-                log.error("보고서 전송 실패 상태 기록 불가 requestId={}", requestId, error);
-                return null;
-            });
         }
         return ResponseEntity.accepted().body(ApiResponse.ok(new AiReportRequestResponse(requestId)));
     }
 
     @GetMapping({"/{companyId}/ai-reports/requests/{requestId}", "/{companyId}/ai-report/status/{requestId}"})
-    @Operation(summary = "AI 리포트 생성 상태 조회", description = "요청 ID로 리포트 생성 상태를 확인합니다.", security = @SecurityRequirement(name = "bearerAuth"))
+    @Operation(summary = "AI 리포트 생성 상태 조회", description = "기업과 작업 ID로 생성 상태를 조회합니다. 작업이 만료되거나 기업이 다르면 404를 반환합니다.", security = @SecurityRequirement(name = "bearerAuth"))
     public ResponseEntity<ApiResponse<AiReportStatusResponse>> getReportStatus(
         @Parameter(description = "기업 ID", example = "1")
         @PathVariable("companyId") Long companyId,
         @Parameter(description = "요청 ID", example = "550e8400-e29b-41d4-a716-446655440000")
         @PathVariable("requestId") String requestId
     ) {
-        return aiReportRequestStatusService.getStatus(requestId)
+        return requests.status(companyId, requestId)
             .map(status -> ResponseEntity.ok(ApiResponse.ok(status)))
             .orElse(ResponseEntity.notFound().build());
     }
 
     @PostMapping({"/{companyId}/ai-reports", "/{companyId}/ai-report"})
-    @Operation(summary = "기업 AI 리포트 PDF 생성/저장 (동기)", description = "AI 서버에서 PDF를 받아 파일 스토리지와 DB에 저장합니다. 연도와 분기를 입력하면 해당 보고서 버전으로 등록됩니다. (1분 이상 소요)", security = @SecurityRequirement(name = "bearerAuth"))
+    @Operation(summary = "기업 AI 리포트 PDF 생성/저장 (동기)", description = "AI 서버에서 PDF를 받아 파일 스토리지와 DB에 저장합니다. 연도와 분기를 입력하면 해당 보고서 버전으로 등록됩니다. 같은 작업이 진행 중이면 409를 반환합니다.", security = @SecurityRequirement(name = "bearerAuth"))
     public ResponseEntity<ApiResponse<AiReportFileResponse>> generateCompanyAiReport(
         @Parameter(description = "기업 ID", example = "1")
         @PathVariable("companyId") Long companyId,
@@ -124,8 +106,17 @@ public class CompanyAiController {
         @RequestParam(value = "quarter", required = false) Integer quarter
     ) {
         YearQuarter.validateOptional(year, quarter);
-        FileMetadata file = companyAiService.generateAndSaveReport(companyId, year, quarter);
-        return ResponseEntity.ok(ApiResponse.ok(AiReportFileResponse.from(file)));
+        return requests.generateNow(companyId, year, quarter)
+            .map(file -> ResponseEntity.ok(ApiResponse.ok(AiReportFileResponse.from(file))))
+            .orElse(ResponseEntity.status(HttpStatus.CONFLICT).build());
+    }
+
+    @GetMapping("/{companyId}/ai-reports/requests/{requestId}/file")
+    @Operation(summary = "작업별 일반 AI 보고서 다운로드", description = "완료된 작업에 연결된 PDF를 반환합니다. 해당 기업의 결과가 없으면 404를 반환합니다.", security = @SecurityRequirement(name = "bearerAuth"))
+    public ResponseEntity<?> downloadResult(@PathVariable Long companyId, @PathVariable String requestId) {
+        var file = requests.result(companyId, requestId);
+        if (file.isEmpty()) return ResponseEntity.notFound().build();
+        return serveFile(file.get());
     }
 
     @GetMapping({"/{companyId}/ai-reports/file", "/{companyId}/ai-report/download"})

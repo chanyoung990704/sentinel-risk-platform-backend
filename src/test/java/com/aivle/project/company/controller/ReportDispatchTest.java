@@ -2,7 +2,9 @@ package com.aivle.project.app.internal.company.controller;
 
 import com.aivle.project.aiintegration.internal.job.AiJobDispatchService;
 import com.aivle.project.finance.api.LegacyFinancialAi;
-import com.aivle.project.finance.api.LegacyReportStatuses;
+import com.aivle.project.finance.api.YearQuarter;
+import com.aivle.project.finance.internal.company.service.AiReportRequestStatusService;
+import com.aivle.project.finance.internal.company.service.GeneralReportRequestService;
 import com.aivle.project.storage.api.FileStreamService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.concurrent.CompletableFuture;
@@ -25,13 +27,17 @@ class ReportDispatchTest {
     @Mock ObjectProvider<KafkaTemplate<String, String>> provider;
     @Mock KafkaTemplate<String, String> kafka;
     @Mock LegacyFinancialAi reports;
-    @Mock LegacyReportStatuses statuses;
+    @Mock AiReportRequestStatusService statuses;
 
     private CompanyAiController controller(boolean enabled) {
         var dispatch = new AiJobDispatchService(new ObjectMapper().findAndRegisterModules(), provider);
         ReflectionTestUtils.setField(dispatch, "kafkaEnabled", enabled);
         ReflectionTestUtils.setField(dispatch, "requestTopic", "test");
-        return new CompanyAiController(reports, mock(FileStreamService.class), statuses, dispatch);
+        var period = new YearQuarter(2026, 1);
+        when(reports.resolveReportPeriod(1L, 2026, 1)).thenReturn(period);
+        when(statuses.claim(1L, period)).thenReturn(new AiReportRequestStatusService.Claim("id", true, "key"));
+        return new CompanyAiController(reports, mock(FileStreamService.class),
+            new GeneralReportRequestService(reports, statuses, dispatch));
     }
 
     @ParameterizedTest
@@ -52,9 +58,9 @@ class ReportDispatchTest {
         }
 
         // then
-        verify(statuses).createPending(id, "1", 2026, 1);
+        verify(statuses).submitted(any());
         verify(statuses, timeout(3000)).failIfPending(id);
-        verifyNoInteractions(reports);
+        verify(reports, never()).generateReportAsync(any(), any(), any(), any());
     }
 
     @Test

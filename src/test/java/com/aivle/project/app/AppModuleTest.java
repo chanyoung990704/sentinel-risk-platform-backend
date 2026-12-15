@@ -26,7 +26,7 @@ class AppModuleTest {
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.finance.api.FinancialReferenceQueries financialReferenceQueries;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.finance.api.HealthScoreWarmup healthScoreWarmup;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.finance.api.LegacyFinancialAi legacyFinancialAi;
-    @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.finance.api.LegacyReportStatuses legacyReportStatuses;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.finance.api.GeneralReportRequests generalReportRequests;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.finance.api.PredictionWarmup predictionWarmup;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.finance.api.ReputationOperations reputationOperations;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.finance.api.SignalWarmup signalWarmup;

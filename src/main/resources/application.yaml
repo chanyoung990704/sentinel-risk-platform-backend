@@ -144,6 +144,17 @@ ai:
 resilience4j:
   circuitbreaker:
     instances:
+      aiRead:
+        slidingWindowSize: 20
+        minimumNumberOfCalls: 10
+        permittedNumberOfCallsInHalfOpenState: 5
+        waitDurationInOpenState: 20s
+        failureRateThreshold: 50
+        slowCallDurationThreshold: 3s
+        slowCallRateThreshold: 60
+        ignoreExceptions:
+          - com.aivle.project.aiintegration.internal.company.client.AiServerClient$ClientRejection
+          - io.github.resilience4j.bulkhead.BulkheadFullException
       aiServer:
         slidingWindowType: COUNT_BASED
         slidingWindowSize: 20
@@ -174,6 +185,12 @@ resilience4j:
           - org.springframework.web.reactive.function.client.WebClientException
   bulkhead:
     instances:
+      aiRead:
+        maxConcurrentCalls: 5
+        maxWaitDuration: 0ms
+      aiReport:
+        maxConcurrentCalls: 2
+        maxWaitDuration: 0ms
       aiServer:
         maxConcurrentCalls: 20
         maxWaitDuration: 0ms

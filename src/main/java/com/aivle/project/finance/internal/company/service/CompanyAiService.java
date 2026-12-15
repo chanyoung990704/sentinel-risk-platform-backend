@@ -34,6 +34,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -45,6 +46,7 @@ import org.springframework.data.domain.PageRequest;
 public class CompanyAiService implements com.aivle.project.finance.api.LegacyFinancialAi {
 
     private final AiGateway aiServerClient;
+    private final TransactionOperations transactions;
     private final FileCatalog filesRepository;
     private final CompaniesRepository companiesRepository;
     private final QuartersRepository quartersRepository;
@@ -75,7 +77,6 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
      * @param quarter   분기 (선택)
      * @return 예측 결과 DTO
      */
-    @Transactional
     public AiAnalysisResponse getCompanyAnalysis(Long companyId, Integer year, Integer quarter) {
         YearQuarter.validateOptional(year, quarter);
         log.info("Fetching AI analysis for companyId: {}, year: {}, quarter: {}", companyId, year, quarter);
@@ -159,64 +160,67 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
             return;
         }
 
+        // 외부 AI 대기 중에는 DB 연결을 점유하지 않는다. 저장 실패는 전체 롤백 후 처리한다.
         try {
-            // 1. Base Period 파싱 및 타겟 분기(다음 분기) 계산
-            String basePeriod = response.basePeriod(); // e.g., "20253"
-            int baseYear = Integer.parseInt(basePeriod.substring(0, 4));
-            int baseQuarter = Integer.parseInt(basePeriod.substring(4));
-
-            int nextYear = baseYear;
-            int nextQuarter = baseQuarter + 1;
-            if (nextQuarter > 4) {
-                nextYear += 1;
-                nextQuarter = 1;
-            }
-            final int targetYear = nextYear;
-            final int targetQuarter = nextQuarter;
-
-            log.info("Saving AI predictions for companyId={} based on {} -> Target: {}/{}", companyId, basePeriod, targetYear, targetQuarter);
-
-            // 2. 기업 조회
-            CompaniesEntity company = companiesRepository.findById(companyId)
-                .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 기업 ID입니다: " + companyId));
-
-            // 3. 타겟 분기 조회 또는 생성
-            QuartersEntity targetQuarterEntity = getOrCreateQuarter(targetYear, targetQuarter);
-
-            // 4. 리포트 조회 또는 생성
-            CompanyReportsEntity report = getOrCreateReport(company, targetQuarterEntity);
-
-            // 5. 새 리포트 버전 생성 (report row 잠금으로 version_no 충돌 방지)
-            CompanyReportVersionsEntity version = companyReportVersionIssueService.issueNextVersion(report, true, null);
-
-            // 6. 지표 매핑 및 값 저장
-            Map<String, Double> predictions = response.predictions();
-            List<MetricsEntity> metrics = metricsRepository.findAllByMetricCodeIn(predictions.keySet());
-            Map<String, MetricsEntity> metricMap = metrics.stream()
-                .collect(Collectors.toMap(MetricsEntity::getMetricCode, Function.identity()));
-
-            for (Map.Entry<String, Double> entry : predictions.entrySet()) {
-                String metricCode = entry.getKey();
-                Double value = entry.getValue();
-
-                MetricsEntity metric = metricMap.get(metricCode);
-                if (metric != null && value != null) {
-                    CompanyReportMetricValuesEntity metricValue = CompanyReportMetricValuesEntity.create(
-                        version,
-                        metric,
-                        targetQuarterEntity,
-                        BigDecimal.valueOf(value),
-                        MetricValueType.PREDICTED
-                    );
-                    companyReportMetricValuesRepository.save(metricValue);
-                }
-            }
-            log.info("Saved {} prediction metrics for companyId {}", predictions.size(), companyId);
-
-        } catch (Exception e) {
+            transactions.executeWithoutResult(ignored -> persistPredictions(companyId, response));
+        } catch (RuntimeException e) {
             log.error("Failed to save AI predictions for companyId {}", companyId, e);
-            // 저장 실패가 조회 응답에 영향을 주지 않도록 예외를 삼킴 (선택 사항이나 안전을 위해)
         }
+    }
+
+    private void persistPredictions(Long companyId, AiAnalysisResponse response) {
+        // 1. Base Period 파싱 및 타겟 분기(다음 분기) 계산
+        String basePeriod = response.basePeriod(); // e.g., "20253"
+        int baseYear = Integer.parseInt(basePeriod.substring(0, 4));
+        int baseQuarter = Integer.parseInt(basePeriod.substring(4));
+
+        int nextYear = baseYear;
+        int nextQuarter = baseQuarter + 1;
+        if (nextQuarter > 4) {
+            nextYear += 1;
+            nextQuarter = 1;
+        }
+        final int targetYear = nextYear;
+        final int targetQuarter = nextQuarter;
+
+        log.info("Saving AI predictions for companyId={} based on {} -> Target: {}/{}", companyId, basePeriod, targetYear, targetQuarter);
+
+        // 2. 기업 조회
+        CompaniesEntity company = companiesRepository.findById(companyId)
+            .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 기업 ID입니다: " + companyId));
+
+        // 3. 타겟 분기 조회 또는 생성
+        QuartersEntity targetQuarterEntity = getOrCreateQuarter(targetYear, targetQuarter);
+
+        // 4. 리포트 조회 또는 생성
+        CompanyReportsEntity report = getOrCreateReport(company, targetQuarterEntity);
+
+        // 5. 새 리포트 버전 생성 (report row 잠금으로 version_no 충돌 방지)
+        CompanyReportVersionsEntity version = companyReportVersionIssueService.issueNextVersion(report, true, null);
+
+        // 6. 지표 매핑 및 값 저장
+        Map<String, Double> predictions = response.predictions();
+        List<MetricsEntity> metrics = metricsRepository.findAllByMetricCodeIn(predictions.keySet());
+        Map<String, MetricsEntity> metricMap = metrics.stream()
+            .collect(Collectors.toMap(MetricsEntity::getMetricCode, Function.identity()));
+
+        for (Map.Entry<String, Double> entry : predictions.entrySet()) {
+            String metricCode = entry.getKey();
+            Double value = entry.getValue();
+
+            MetricsEntity metric = metricMap.get(metricCode);
+            if (metric != null && value != null) {
+                CompanyReportMetricValuesEntity metricValue = CompanyReportMetricValuesEntity.create(
+                    version,
+                    metric,
+                    targetQuarterEntity,
+                    BigDecimal.valueOf(value),
+                    MetricValueType.PREDICTED
+                );
+                companyReportMetricValuesRepository.save(metricValue);
+            }
+        }
+        log.info("Saved {} prediction metrics for companyId {}", predictions.size(), companyId);
     }
 
     /**
@@ -295,8 +299,33 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
             .orElseThrow(() -> new IllegalArgumentException("조회 가능한 기업 PDF가 없습니다."));
     }
 
+    @Override
+    public Optional<FileMetadata> reportResult(Long companyId, Long fileId) {
+        if (!companyReportVersionsRepository.existsByCompanyReportCompanyIdAndPdfFileIdAndDataSnapshotIdIsNull(companyId, fileId))
+            return Optional.empty();
+        return filesRepository.findById(fileId)
+            .filter(file -> !file.isDeleted() && file.getUsageType() == FileUsageType.REPORT_PDF);
+    }
+
+    @Override
+    public YearQuarter resolveReportPeriod(Long companyId, Integer year, Integer quarter) {
+        YearQuarter.validateOptional(year, quarter);
+        if (year != null && quarter != null) return new YearQuarter(year, quarter);
+        var actual = companyReportMetricValuesRepository.findMaxActualQuarterKeyByCompanyId(companyId);
+        if (actual.isEmpty()) {
+            var now = LocalDate.now();
+            return new YearQuarter(now.getYear(), (now.getMonthValue() - 1) / 3 + 1);
+        }
+        var next = com.aivle.project.finance.api.QuarterCalculator.offset(
+            com.aivle.project.finance.api.QuarterCalculator.parseQuarterKey(actual.get()), 1);
+        YearQuarter.validateOptional(next.year(), next.quarter());
+        return next;
+    }
+
     // 생성 전 재사용 판단과 실제 다운로드가 동일한 버전 및 파일 정책을 적용한다.
-    private Optional<FileMetadata> latestReportPdf(Long companyId, int year, int quarter) {
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<FileMetadata> latestReportPdf(Long companyId, int year, int quarter) {
         return companyReportVersionsRepository.findLatestPdfFileIdsByCompanyIdAndYearAndQuarter(
                 companyId, (short) year, (byte) quarter, PageRequest.of(0, 1))
             .stream().findFirst()
@@ -357,40 +386,15 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
             CompaniesEntity company = companiesRepository.findById(companyId)
                 .orElseThrow(() -> new IllegalArgumentException("존재하지 않는 기업 ID입니다: " + companyId));
 
-            // 연도와 분기 결정 (미지정 시 가장 최근 ACTUAL 분기의 다음 분기)
-            int targetYear;
-            int targetQuarter;
-
-            if (year != null && quarter != null) {
-                targetYear = year;
-                targetQuarter = quarter;
-            } else {
-                // 가장 최근 ACTUAL 분기 조회
-                Optional<Integer> maxActualQuarterKey = companyReportMetricValuesRepository.findMaxActualQuarterKeyByCompanyId(companyId);
-                if (maxActualQuarterKey.isPresent()) {
-                    int baseQuarterKey = maxActualQuarterKey.get();
-                    int baseYear = baseQuarterKey / 10;
-                    int baseQ = baseQuarterKey % 10;
-
-                    // 다음 분기 계산
-                    targetYear = baseQ == 4 ? baseYear + 1 : baseYear;
-                    targetQuarter = baseQ == 4 ? 1 : baseQ + 1;
-                } else {
-                    // ACTUAL 데이터가 없으면 현재 날짜 기준
-                    targetYear = LocalDate.now().getYear();
-                    targetQuarter = ((LocalDate.now().getMonthValue() - 1) / 3 + 1);
-                }
-            }
-
-            YearQuarter.validateOptional(targetYear, targetQuarter);
-            log.info("Target quarter for report: year={}, quarter={}", targetYear, targetQuarter);
-
-            String downloadUrl = "/api/companies/" + companyId + "/ai-report/download?year=" + targetYear + "&quarter=" + targetQuarter;
-            
+            YearQuarter period = resolveReportPeriod(companyId, year, quarter);
+            int targetYear = period.year();
+            int targetQuarter = period.quarter();
+            String downloadUrl = GeneralReportRequestService.downloadUrl(companyId, requestId);
             String lockKey = String.format("lock:ai-report:%d:%d:%d", companyId, targetYear, targetQuarter);
-            String owner = UUID.randomUUID().toString();
+            String owner = requestId + ":" + UUID.randomUUID();
             Boolean acquired = redisTemplate.opsForValue().setIfAbsent(lockKey, owner, java.time.Duration.ofMinutes(2));
             if (!Boolean.TRUE.equals(acquired)) {
+                if (String.valueOf(redisTemplate.opsForValue().get(lockKey)).startsWith(requestId + ":")) return;
                 log.info("Another process is generating report for companyId: {}, year: {}, quarter: {}", companyId, targetYear, targetQuarter);
                 aiReportRequestStatusService.updateFailed(requestId, "Report generation is already in progress");
                 return;
@@ -406,11 +410,16 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
                 }
                 log.info("Report not found. Generating new report for companyId: {}, year: {}, quarter: {}", companyId, targetYear, targetQuarter);
                 // 보고서가 없을 때만 PROCESSING -> 생성 -> COMPLETED 순서로 처리
-                aiReportRequestStatusService.updateProcessing(requestId);
+                if (!aiReportRequestStatusService.updateProcessing(requestId)) return;
                 
                 // 1. AI 서버에서 PDF 다운로드 (트랜잭션 밖에서 수행)
                 byte[] pdfContent = aiServerClient.getAnalysisReportPdf(company.getStockCode());
 
+                // 잠금 만료 후 재접수된 작업이 있으면 앞선 결과를 저장하지 않는다.
+                if (!owner.equals(redisTemplate.opsForValue().get(lockKey))) {
+                    aiReportRequestStatusService.updateFailed(requestId, "보고서 생성 시간이 초과되었습니다.");
+                    return;
+                }
                 // 2. 파일 스토리지 및 DB 저장 (짧은 트랜잭션으로 수행)
                 FileMetadata file = companyAiReportStoreService.storeAndLinkReport(companyId, targetYear, targetQuarter, pdfContent);
                 
@@ -435,7 +444,6 @@ public class CompanyAiService implements com.aivle.project.finance.api.LegacyFin
     /**
      * 다운로드된 PDF 내용을 스토리지와 DB에 저장하고 보고서 버전에 연결합니다.
      */
-    @Transactional
     public FileMetadata storeAndLinkReport(Long companyId, int targetYear, int targetQuarter, byte[] pdfContent) {
         return companyAiReportStoreService.storeAndLinkReport(companyId, targetYear, targetQuarter, pdfContent);
     }

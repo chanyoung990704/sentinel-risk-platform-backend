@@ -68,6 +68,22 @@ class AiServerClientTest {
     }
 
     @Test
+    void defaultBackoffRecoversWithinBudget() {
+        // given
+        mockWebServer.enqueue(new MockResponse().setResponseCode(503));
+        mockWebServer.enqueue(new MockResponse().setResponseCode(504));
+        mockWebServer.enqueue(new MockResponse().addHeader("Content-Type", "application/json")
+            .setBody("{\"company_code\":\"ABC\"}"));
+        // when
+        long start = System.nanoTime();
+        var response = aiServerClient.getPrediction("ABC");
+        // then
+        assertThat(response.companyCode()).isEqualTo("ABC");
+        assertThat(mockWebServer.getRequestCount()).isEqualTo(3);
+        assertThat(TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start)).isBetween(950L, 5000L);
+    }
+
+    @Test
     @DisplayName("AI 서버 응답 실패 시 예외가 발생해야 한다")
     void getPrediction_Fail() {
         // given

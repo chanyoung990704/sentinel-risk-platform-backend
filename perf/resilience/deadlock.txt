@@ -1,0 +1,18 @@
+LATEST DETECTED DEADLOCK
+*** (1) HOLDS THE LOCK(S):
+RECORD LOCKS space id 78 page no 5 n bits 72 index uk_report_version of table `sentinel_portfolio`.`company_report_versions` trx id 7231 lock_mode X
+Record lock, heap no 1 PHYSICAL RECORD: n_fields 1; compact format; info bits 0
+ 0: len 8; hex 73757072656d756d; asc supremum;;
+*** (1) WAITING FOR THIS LOCK TO BE GRANTED:
+RECORD LOCKS space id 78 page no 5 n bits 72 index uk_report_version of table `sentinel_portfolio`.`company_report_versions` trx id 7231 lock_mode X insert intention waiting
+Record lock, heap no 1 PHYSICAL RECORD: n_fields 1; compact format; info bits 0
+ 0: len 8; hex 73757072656d756d; asc supremum;;
+*** (2) HOLDS THE LOCK(S):
+RECORD LOCKS space id 78 page no 5 n bits 72 index uk_report_version of table `sentinel_portfolio`.`company_report_versions` trx id 7227 lock_mode X
+Record lock, heap no 1 PHYSICAL RECORD: n_fields 1; compact format; info bits 0
+ 0: len 8; hex 73757072656d756d; asc supremum;;
+*** (2) WAITING FOR THIS LOCK TO BE GRANTED:
+RECORD LOCKS space id 78 page no 5 n bits 72 index uk_report_version of table `sentinel_portfolio`.`company_report_versions` trx id 7227 lock_mode X insert intention waiting
+Record lock, heap no 1 PHYSICAL RECORD: n_fields 1; compact format; info bits 0
+ 0: len 8; hex 73757072656d756d; asc supremum;;
+*** WE ROLL BACK TRANSACTION (2)

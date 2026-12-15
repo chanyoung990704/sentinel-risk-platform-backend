@@ -15,6 +15,7 @@ class FinanceModuleTest {
     @Autowired ApplicationContext context;
     @org.springframework.test.context.bean.override.mockito.MockitoBean org.springframework.data.redis.core.StringRedisTemplate redis;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.aiintegration.api.AiGateway aiGateway;
+    @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.aiintegration.api.AiJobs aiJobs;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.finance.api.ExternalReputationScores externalReputationScores;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.storage.api.FileCatalog fileCatalog;
     @org.springframework.test.context.bean.override.mockito.MockitoBean com.aivle.project.storage.api.FileStorageService fileStorageService;

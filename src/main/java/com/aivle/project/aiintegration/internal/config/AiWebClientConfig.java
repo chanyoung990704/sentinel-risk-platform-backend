@@ -30,6 +30,7 @@ public class AiWebClientConfig {
 			.build();
 
 		HttpClient httpClient = HttpClient.create(provider)
+			.disableRetry(true) // 연결 종료 시 전송 계층에서 PDF 생성 요청을 재전송하지 않는다.
 			.option(ChannelOption.CONNECT_TIMEOUT_MILLIS, connectTimeoutMs)
 			.responseTimeout(Duration.ofMillis(responseTimeoutMs))
 			.followRedirect(true)

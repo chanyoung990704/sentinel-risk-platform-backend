@@ -201,9 +201,9 @@ const CompanyDetailPage: React.FC = () => {
     }
   };
 
-  const triggerReportDownload = async (companyId: string, year: number, quarter: number) => {
+  const triggerReportDownload = async (companyId: string, year: number, quarter: number, requestId?: string) => {
     const filename = `report_${companyId}_${year}_Q${quarter}.pdf`;
-    const blob = await downloadCompanyAiReport(companyId, { year, quarter });
+    const blob = await downloadCompanyAiReport(companyId, { year, quarter, requestId });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -266,7 +266,8 @@ const CompanyDetailPage: React.FC = () => {
         setIsReportGenerating(false);
         setReportCompletedKey(`${year}-Q${quarter}`);
         setReportStatusMessage('AI 분석 리포트 생성 완료됨');
-        await triggerReportDownload(companyDetail.company.id, year, quarter);
+        await triggerReportDownload(companyId, year, quarter,
+          response.downloadUrl?.includes('/requests/') ? requestId : undefined);
         clearReportTimer();
         return;
       }
@@ -320,7 +321,8 @@ const CompanyDetailPage: React.FC = () => {
       setReportStatusMessage('AI 분석 리포트 생성 완료됨');
       if (reportRequestId) {
         const status = await getCompanyAiReportStatus(companyId, reportRequestId);
-        await triggerReportDownload(detail.company.id, year, quarter);
+        await triggerReportDownload(companyId, year, quarter,
+          status.downloadUrl?.includes('/requests/') ? reportRequestId : undefined);
       }
       return;
     }
@@ -352,7 +354,8 @@ const CompanyDetailPage: React.FC = () => {
         setIsReportGenerating(false);
         setReportCompletedKey(currentKey);
         setReportStatusMessage('AI 분석 리포트 생성 완료됨');
-        await triggerReportDownload(detail.company.id, year, quarter);
+        await triggerReportDownload(companyId, year, quarter,
+          response.downloadUrl?.includes('/requests/') ? response.requestId : undefined);
         return;
       }
 
