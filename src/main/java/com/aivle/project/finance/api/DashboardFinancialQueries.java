@@ -5,5 +5,5 @@ public interface DashboardFinancialQueries {
 	List<KeyMetricSnapshot> findByCompanyIdInAndQuarter_QuarterKey(List<Long> ids, int quarter);
 	List<KeyMetricSnapshot> findRiskRecordsByCompanyIds(List<Long> ids, int quarter, Pageable pageable);
 	List<KeyMetricSnapshot> findByCompanyIdInAndQuarterKeyIn(List<Long> ids, List<Integer> quarters);
-	List<RiskHistoryValue> findRiskHistoryByCompanyIds(List<Long> ids, int quarter);
+	List<RiskHistoryValue> findDwellHistory(List<Long> ids, int quarter);
 }

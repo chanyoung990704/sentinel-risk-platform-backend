@@ -1,6 +1,7 @@
 package com.aivle.project.app.internal.dashboard.service;
 
 import com.aivle.project.finance.api.CompanyIdentity;
+import com.aivle.project.finance.api.RiskHistoryValue;
 import com.aivle.project.finance.api.KeyMetricSnapshot;
 import com.aivle.project.finance.api.CompanyKeyMetricRiskLevel;
 import com.aivle.project.finance.api.DashboardFinancialQueries;
@@ -308,12 +309,15 @@ public class DashboardSummaryService {
 		return Integer.compare(a.totalCount, b.totalCount);
 	}
 
-	private KpiCardDto buildRiskDwellTimeKpi(List<Long> companyIds, int latestActualQuarterKey) {
-		List<com.aivle.project.finance.api.RiskHistoryValue> actualMetrics = companyKeyMetricRepository
-			.findRiskHistoryByCompanyIds(companyIds, latestActualQuarterKey);
+	KpiCardDto buildRiskDwellTimeKpi(List<Long> companyIds, int latestActualQuarterKey) {
+		return dwellFromHistory(companyKeyMetricRepository.findDwellHistory(companyIds, latestActualQuarterKey),
+			latestActualQuarterKey);
+	}
+
+	KpiCardDto dwellFromHistory(List<RiskHistoryValue> actualMetrics, int latestActualQuarterKey) {
 
 		Map<Long, Map<Integer, CompanyKeyMetricRiskLevel>> riskHistoryByCompany = new HashMap<>();
-		for (com.aivle.project.finance.api.RiskHistoryValue metric : actualMetrics) {
+		for (RiskHistoryValue metric : actualMetrics) {
 			riskHistoryByCompany
 				.computeIfAbsent(metric.getCompanyId(), key -> new HashMap<>())
 				.put(metric.getQuarterKey(), metric.getRiskLevel());
@@ -322,11 +326,14 @@ public class DashboardSummaryService {
 		double currentDwellTime = calculateAverageRiskDwellTime(riskHistoryByCompany, latestActualQuarterKey);
 		int previousQuarterKey = QuarterCalculator.offset(QuarterCalculator.parseQuarterKey(latestActualQuarterKey), -1)
 			.toQuarterKey();
-		KpiCardDto.KpiDeltaDto delta = null;
+		Double previous = hasQuarterData(riskHistoryByCompany, previousQuarterKey)
+			? calculateAverageRiskDwellTime(riskHistoryByCompany, previousQuarterKey) : null;
+		return dwellCard(currentDwellTime, previous);
+	}
 
-		// 직전 분기 데이터가 존재할 때만 비교값을 내려준다.
-		if (hasQuarterData(riskHistoryByCompany, previousQuarterKey)) {
-			double previousDwellTime = calculateAverageRiskDwellTime(riskHistoryByCompany, previousQuarterKey);
+	KpiCardDto dwellCard(double currentDwellTime, Double previousDwellTime) {
+		KpiCardDto.KpiDeltaDto delta = null;
+		if (previousDwellTime != null) {
 			double difference = roundOneDecimal(currentDwellTime - previousDwellTime);
 			KpiCardDto.KpiDeltaDto.Direction direction = KpiCardDto.KpiDeltaDto.Direction.FLAT;
 			if (difference > 0.0) {

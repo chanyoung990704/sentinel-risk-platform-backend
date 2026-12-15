@@ -26,8 +26,8 @@ class DashboardFinancialService implements DashboardFinancialQueries {
 	public List<KeyMetricSnapshot> findByCompanyIdInAndQuarterKeyIn(List<Long> ids,List<Integer> quarters) {
 		return metrics.findByCompanyIdInAndQuarterKeyIn(ids,quarters).stream().map(this::snapshot).toList();
 	}
-	public List<RiskHistoryValue> findRiskHistoryByCompanyIds(List<Long> ids,int quarter) {
-		return metrics.findRiskHistoryByCompanyIds(ids,quarter).stream()
-			.map(row -> new RiskHistoryValue(row.getCompanyId(),row.getQuarterKey(),row.getRiskLevel())).toList();
+	public List<RiskHistoryValue> findDwellHistory(List<Long> ids, int quarter) {
+		int previous = QuarterCalculator.offset(QuarterCalculator.parseQuarterKey(quarter), -1).toQuarterKey();
+		return metrics.findDwellHistory(ids, quarter, previous);
 	}
 }

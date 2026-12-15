@@ -1,7 +1,7 @@
 package com.aivle.project.finance.internal.company.keymetric.repository;
 
 import com.aivle.project.finance.internal.company.keymetric.entity.CompanyKeyMetricEntity;
-import com.aivle.project.finance.api.CompanyKeyMetricRiskLevel;
+import com.aivle.project.finance.api.RiskHistoryValue;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -56,23 +56,21 @@ public interface CompanyKeyMetricRepository extends JpaRepository<CompanyKeyMetr
 		@Param("quarterKeys") List<Integer> quarterKeys
 	);
 
+	// SAFE는 연속 위험 구간을 끊는다. 직전 분기는 비교 가능 여부를 판단하므로 SAFE도 보존한다.
 	@Query("""
-		select ckm.company.id as companyId, q.quarterKey as quarterKey, ckm.riskLevel as riskLevel
+		select new com.aivle.project.finance.api.RiskHistoryValue(ckm.company.id, q.quarterKey, ckm.riskLevel)
 		from CompanyKeyMetricEntity ckm
 		join ckm.quarter q
 		where ckm.company.id in :companyIds
-			and q.quarterKey <= :latestActualQuarterKey
+			and q.quarterKey <= :latest
 			and ckm.riskLevel is not null
+			and (ckm.riskLevel <> com.aivle.project.finance.api.CompanyKeyMetricRiskLevel.SAFE
+				or q.quarterKey = :previous)
 			and ckm.deletedAt is null
 		""")
-	List<CompanyRiskHistoryProjection> findRiskHistoryByCompanyIds(
+	List<RiskHistoryValue> findDwellHistory(
 		@Param("companyIds") List<Long> companyIds,
-		@Param("latestActualQuarterKey") int latestActualQuarterKey
+		@Param("latest") int latest,
+		@Param("previous") int previous
 	);
-
-	interface CompanyRiskHistoryProjection {
-		Long getCompanyId();
-		Integer getQuarterKey();
-		CompanyKeyMetricRiskLevel getRiskLevel();
-	}
 }

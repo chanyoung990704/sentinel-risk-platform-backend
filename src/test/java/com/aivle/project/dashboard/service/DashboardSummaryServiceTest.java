@@ -187,6 +187,27 @@ class DashboardSummaryServiceTest {
 			.containsExactlyInAnyOrder(CompanyQuarterRiskDto.RiskLevel.MIN, CompanyQuarterRiskDto.RiskLevel.WARN);
 	}
 
+	@Test
+	@DisplayName("직전 분기가 모두 SAFE여도 비교값을 유지하고 연속 위험 기간은 다시 센다")
+	void previousSafeAndYearBoundary() {
+		// given
+		var company = companiesRepository.save(CompaniesEntity.create("00008001", "기업", null, "108001", LocalDate.now()));
+		var q3 = saveQuarter(2024, 3, 20243, LocalDate.of(2024,7,1), LocalDate.of(2024,9,30));
+		var q4 = saveQuarter(2024, 4, 20244, LocalDate.of(2024,10,1), LocalDate.of(2024,12,31));
+		var q1 = saveQuarter(2025, 1, 20251, LocalDate.of(2025,1,1), LocalDate.of(2025,3,31));
+		seedKeyMetric(company, q3, CompanyKeyMetricRiskLevel.RISK, 10);
+		seedKeyMetric(company, q4, CompanyKeyMetricRiskLevel.SAFE, 80);
+		seedKeyMetric(company, q1, CompanyKeyMetricRiskLevel.WARN, 45);
+		// when
+		var ids = List.of(company.getId());
+		var current = dashboardSummaryService.buildRiskDwellTimeKpi(ids, 20251);
+		var first = dashboardSummaryService.buildRiskDwellTimeKpi(ids, 20243);
+		// then
+		assertThat(current.value()).isEqualTo(1.0);
+		assertThat(current.delta().value()).isEqualTo(1.0);
+		assertThat(first.delta()).isNull();
+	}
+
 	private QuartersEntity saveQuarter(int year, int quarter, int quarterKey, LocalDate start, LocalDate end) {
 		return quartersRepository.save(QuartersEntity.create(year, quarter, quarterKey, start, end));
 	}
